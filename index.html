@@ -28527,11 +28527,12 @@ function injectBulkStudentEditModalHTML() {
                 const u = auth.currentUser;
                 if (!u || u.isAnonymous || !currentSession || currentSession.role !== 'admin') return;
                 syncing = true;
+                let step = 'ಶಾಲೆಗಳ ಪಟ್ಟಿ ಓದುವುದು';
                 try {
-                    const [licSnap, secSnap] = await Promise.all([
-                        db.collection('ksrms_licenses').get(),
-                        db.collection('ksrms_secrets').get()
-                    ]);
+                    const licSnap = await db.collection('ksrms_licenses').get();
+                    step = 'Key ಪಟ್ಟಿ ಓದುವುದು';
+                    const secSnap = await db.collection('ksrms_secrets').get();
+                    step = 'Key ಉಳಿಸುವುದು';
                     const secMap = {};
                     secSnap.forEach(d => { secMap[d.id] = (d.data() || {}).keyNorm; });
                     const ops = [];
@@ -28564,11 +28565,15 @@ function injectBulkStudentEditModalHTML() {
                     console.log('[KSRMS V6] secrets synced', window.ksrmsSecureStatus);
                 } catch (e) {
                     console.warn('[KSRMS V6] secret sync failed', e && e.code);
-                    if (e && e.code === 'permission-denied' && deniedRetries < 2) {
+                    if (e && e.code === 'permission-denied' && deniedRetries < 3) {
                         // ಲಾಗಿನ್ ಆದ ತಕ್ಷಣ Firebase ಗೆ ಹೊಸ Admin ಗುರುತು ತಲುಪಲು ಕೆಲವು ಸೆಕೆಂಡು ಬೇಕು → ಮೌನವಾಗಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ
                         deniedRetries++;
-                        setTimeout(() => syncSecrets(showResult), 4000);
-                    } else if (e && e.code === 'permission-denied') toast6('⚠️ ಸುರಕ್ಷಿತ ಲಾಗಿನ್ ಸಿಂಕ್ ಆಗಲಿಲ್ಲ: Firebase Rules (ಹಂತ-1) ಇನ್ನೂ Publish ಆಗಿಲ್ಲ ಅಥವಾ Admin ಇಮೇಲ್ ಹೊಂದುತ್ತಿಲ್ಲ.');
+                        setTimeout(() => syncSecrets(showResult), 5000);
+                    } else {
+                        const em = (auth.currentUser && auth.currentUser.email) || 'ಇಮೇಲ್ ಇಲ್ಲ';
+                        toast6(`⚠️ ಸುರಕ್ಷಿತ ಲಾಗಿನ್ ಸಿಂಕ್ ಆಗಲಿಲ್ಲ (${step} · ${(e && e.code) || 'error'} · ${em}). ಶಾಲೆಗಳು ಸರಿಯಾಗಿ ಕಾಣುತ್ತಿದ್ದರೆ ಚಿಂತೆ ಬೇಡ — ಪುಟ refresh ಮಾಡಿ ಮತ್ತೆ Admin ಲಾಗಿನ್ ಆಗಿ. ಮತ್ತೆ ಬಂದರೆ ಈ ಸಂದೇಶದ screenshot ತೆಗೆಯಿರಿ.`);
+                        deniedRetries = 0;
+                    }
                 } finally {
                     syncing = false;
                 }
@@ -28594,11 +28599,18 @@ function injectBulkStudentEditModalHTML() {
 
             function toast6(msg) {
                 try {
+                    const warn = /^⚠️/.test(msg);
                     const t = document.createElement('div');
-                    t.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:100002;background:#212529;color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;box-shadow:0 4px 12px rgba(0,0,0,.3);max-width:92vw;';
+                    t.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:100002;background:' + (warn ? '#842029' : '#212529') + ';color:#fff;padding:10px 40px 10px 16px;border-radius:8px;font-size:14px;box-shadow:0 4px 12px rgba(0,0,0,.3);max-width:92vw;';
                     t.textContent = msg;
+                    const x = document.createElement('button');
+                    x.type = 'button'; x.textContent = '✕';
+                    x.style.cssText = 'position:absolute;right:8px;top:6px;background:none;border:0;color:#fff;font-size:18px;cursor:pointer;';
+                    x.onclick = () => t.remove();
+                    t.appendChild(x);
                     document.body.appendChild(t);
-                    setTimeout(() => t.remove(), 8000);
+                    // ಎಚ್ಚರಿಕೆಗಳು ✕ ಒತ್ತುವವರೆಗೆ ಉಳಿಯುತ್ತವೆ; ಸಾಮಾನ್ಯ ಸಂದೇಶ 10 ಸೆಕೆಂಡು
+                    if (!warn) setTimeout(() => t.remove(), 10000);
                 } catch (e) {}
             }
 
@@ -30611,7 +30623,8 @@ function injectBulkStudentEditModalHTML() {
             const TABS = [
                 ['schools', '🏫 ಶಾಲೆಗಳು'],
                 ['orders', '🛒 ಆರ್ಡರ್‌ಗಳು'],
-                ['notice', '📢 ಸೂಚನೆ']
+                ['notice', '📢 ಸೂಚನೆ'],
+                ['lba', '📚 LBA ಪಾಠಗಳು']
             ];
             let current = 'schools';
             try { current = sessionStorage.getItem('ksrms_admin_tab') || 'schools'; } catch (e) {}
@@ -30663,6 +30676,7 @@ function injectBulkStudentEditModalHTML() {
                 TABS.forEach(([t]) => { const p = document.getElementById('admPane_' + t); if (p) p.style.display = t === id ? '' : 'none'; });
                 renderBar();
                 if (id === 'orders') renderPendingRequestsInAdminPanel();
+                if (id === 'lba' && typeof window.ksrmsRenderLbaAdmin === 'function') window.ksrmsRenderLbaAdmin(document.getElementById('admPane_lba'));
             }
 
             // ಈಗಿರುವ ಭಾಗಗಳನ್ನು ಸರಿಯಾದ ಟ್ಯಾಬ್‌ಗೆ ಸರಿಸುವುದು
@@ -30695,6 +30709,7 @@ function injectBulkStudentEditModalHTML() {
                 });
                 TABS.forEach(([t]) => { const p = pane(t); if (p) p.style.display = t === current ? '' : 'none'; });
                 renderBar();
+                if (current === 'lba' && !pane('lba').childElementCount && typeof window.ksrmsRenderLbaAdmin === 'function') window.ksrmsRenderLbaAdmin(pane('lba'));
             }
 
             let orgTimer = null;
@@ -30761,6 +30776,725 @@ function injectBulkStudentEditModalHTML() {
             if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(organize, 500));
             else setTimeout(organize, 500);
             console.log('[KSRMS V10] Admin panel tabs active.');
+        })();
+
+        // ======================================================================
+        // KSRMS V11.0 — 📘 LBA (ಕಲಿಕಾ ಆಧಾರಿತ ಮೌಲ್ಯಮಾಪನ) — FA/SA ಅಂಕ ನಮೂದಿನಿಂದ ಪ್ರತ್ಯೇಕ
+        // • ಘಟಕ ಪರೀಕ್ಷೆಗಳು: ಪ್ರತಿ ಪರೀಕ್ಷೆಗೆ ಪಾಠ(ಗಳು), ದಿನಾಂಕ, ಗರಿಷ್ಠ ಅಂಕ (10/15/20/25/ಇತರೆ)
+        // • ಗ್ರೇಡ್ ಶೇಕಡಾ ಆಧಾರದಲ್ಲಿ (Admin ಬದಲಿಸಬಹುದು), ಸರಾಸರಿ % ಮತ್ತು ಅಂತಿಮ ಗ್ರೇಡ್
+        // • ಪಾಠ ಪಟ್ಟಿ: ಒಳಗೊಂಡ ಪಟ್ಟಿ + Admin ಅಪ್‌ಲೋಡ್ ಮಾಡುವ JSON + ಶಿಕ್ಷಕರು ಸೇರಿಸುವ ಪಾಠಗಳು
+        // • ಸರ್ಕಾರಿ (SATS) LBA Excel ಆಮದು — SATS ಸಂಖ್ಯೆಯ ಮೂಲಕ ಹೊಂದಿಕೆ
+        // • ಸ್ಪಷ್ಟ ಕನ್ನಡ ವರದಿ (ಪಾಠಗಳ ಹೆಸರು ಸಹಿತ), ಗ್ರೇಡ್ ಎಣಿಕೆ, ಪರಿಹಾರ ಬೋಧನೆ ಪಟ್ಟಿ
+        // ======================================================================
+        (function KSRMS_LBA_V11() {
+            if (typeof db === 'undefined' || !db || typeof firebase === 'undefined') return;
+
+            const BUILTIN = [{"g":"6","s":"ಕನ್ನಡ","m":"ಕನ್ನಡ","l":[["1",5,"ಧನ್ಯವಾದ ಹೇಳಿದ ಕೊಕ್ಕರೆ"],["2",6,"ಸಿದ್ಧಾರೂಢ ಜಾತ್ರೆ"],["2",7,"ಯಾಣ ಕುರಿತೊಂದು ಪತ್ರ"],["2",8,"ಕರ್ನಾಟಕ ಏಕೀಕರಣ"],["2",13,"ನೀ ನನಗಿದ್ದರೆ"],["2",14,"ಗಂಗವ್ವ ತಾಯಿ"],["2",15,"ಹೃದಯ ವಚನಗಳು"],["2",16,"ಕಿತ್ತೂರ ಕೇಸರಿ"],["2",0,"ಗಾಢ ಕತ್ತಲು ಮತ್ತು ಗುಮ್ಮಗಳು"],["2",0,"ಹುಚ್ಚು ಹುರುಳು"],["2",0,"ಇರುವೆಯ ಪಯಣ"]]},{"g":"6","s":"ಗಣಿತ","m":"ಕನ್ನಡ","l":[["2",0,"ಸುತ್ತಳತೆ ಮತ್ತು ವಿಸ್ತೀರ್ಣ"],["2",0,"ಭಿನ್ನರಾಶಿಗಳು"],["2",0,"ರಚನೆಗಳೊಂದಿಗೆ ಆಟ"],["2",0,"ಸಮಮಿತಿ"],["2",0,"ಸೊನ್ನೆಯ ಮತ್ತೊಂದು ಬದಿ"]]},{"g":"6","s":"ವಿಜ್ಞಾನ","m":"ಕನ್ನಡ","l":[["2",7,"ತಾಪ ಮತ್ತು ಅದರ ಮಾಪನ"],["2",8,"ನೀರಿನ ಸ್ಥಿತಿಗಳ ಮೂಲಕ ಒಂದು ಪಯಣ"],["2",9,"ದೈನಂದಿನ ಜೀವನದಲ್ಲಿ ಬೇರ್ಪಡಿಸುವಿಕೆಯ ವಿಧಾನಗಳು"],["2",10,"ಜೀವಿಗಳು: ಅವುಗಳ ಗುಣಗಳ ಅನ್ವೇಷಣೆ"],["2",11,"ನಿಸರ್ಗದ ಸಂಪತ್ತು"],["2",12,"ಭೂಮಿಯಿಂದ ಆಚೆಗೆ"]]},{"g":"6","s":"ಸಮಾಜ ವಿಜ್ಞಾನ","m":"ಕನ್ನಡ","l":[["1",0,"ಇತಿಹಾಸದ ಪರಿಚಯ ಮತ್ತು ಆರಂಭಿಕ ಸಮಾಜ"],["1",0,"ಭಾರತ ನಮ್ಮ ಹೆಮ್ಮೆ"],["1",0,"ನಮ್ಮ ಹೆಮ್ಮೆಯ ರಾಜ್ಯ - ಕರ್ನಾಟಕ"],["1",0,"ವೇದಕಾಲದ ಸಂಸ್ಕೃತಿ"],["1",0,"ಹೊಸ ಧರ್ಮಗಳ ಉದಯ"],["1",0,"ದಕ್ಷಿಣ ಭಾರತದ ಪ್ರಾಚೀನ ರಾಜವಂಶಗಳು"],["1",0,"ಪೌರ ಮತ್ತು ಪೌರತ್ವ"],["1",0,"ನಮ್ಮ ಸಂವಿಧಾನ"],["1",0,"ಪ್ರಭುತ್ವದ ಪ್ರಕಾರಗಳು"],["1",0,"ಗ್ಲೋಬ್ ಮತ್ತು ನಕಾಶೆಗಳು"],["1",0,"ಭೂಮಿಯ ಸ್ವರೂಪ"],["2",0,"ಉತ್ತರ ಭಾರತದ ಪ್ರಾಚೀನ ರಾಜ ಮನೆತನಗಳು"],["2",0,"ದೆಹಲಿಯ ಸುಲ್ತಾನರು"],["2",0,"ವಿಜಯನಗರ ಸಾಮ್ರಾಜ್ಯ ಹಾಗೂ ಬಹಮನಿ ರಾಜ್ಯ"],["2",0,"ಮೊಘಲರು ಹಾಗೂ ಮರಾಠರು"],["2",0,"ಭಾರತೀಯ ವೈಚಾರಿಕತೆ ಹಾಗೂ ಭಕ್ತಿಪಂಥ"],["2",0,"ಪ್ರಜಾಪ್ರಭುತ್ವ"],["2",0,"ರಾಜ್ಯ ನೀತಿ ನಿರ್ದೇಶಕ ತತ್ವಗಳು"],["2",0,"ಮಾನವ ಹಕ್ಕುಗಳು, ಮೂಲಭೂತ ಹಕ್ಕುಗಳು ಮತ್ತು ಕರ್ತವ್ಯಗಳು"],["2",0,"ರಾಷ್ಟ್ರೀಯ ಭಾವೈಕ್ಯತೆ"],["2",0,"ರಾಷ್ಟ್ರೀಯ ಚಿಹ್ನೆಗಳು ಮತ್ತು ರಾಷ್ಟ್ರೀಯ ದಿನಾಚರಣೆ"],["2",0,"ಏಷ್ಯಾ ಖಂಡ"],["2",0,"ಯುರೋಪ್ ಖಂಡ"],["2",0,"ಆಫ್ರಿಕಾ ಖಂಡ"]]},{"g":"7","s":"ಇಂಗ್ಲಿಷ್","m":"ಕನ್ನಡ","l":[["2",0,"The Wonder Bowl"],["2",0,"Abou Ben Adhem"],["2",0,"Journey to the Top"],["2",0,"Mountain Climbing"],["2",0,"Nest with Grandparents"],["2",0,"Dear Grandma and Grandpa"],["2",0,"Wealth and Values"],["2",0,"The Quarrel"]]},{"g":"7","s":"ಕನ್ನಡ","m":"ಕನ್ನಡ","l":[["2",5,"ಪರಿಸರ ಸಮತೋಲನ"],["2",5,"ಹಚ್ಚೇವು ಕನ್ನಡದ ದೀಪ"],["2",6,"ಚಗಳಿ ಇರುವೆ"],["2",6,"ಬಿಡುಗಡೆಯ ಹಾಡು"],["2",7,"ಬಿಲ್ಲ ಹಬ್ಬ"],["2",7,"ತಿರುಕನ ಕನಸು"],["2",8,"ಸಂಕ್ರಾಂತಿಯಂದು ಸುಖ-ದುಃಖ"],["2",8,"ಅಭಿಮನ್ಯು ಪರಾಕ್ರಮ"],["2",0,"ಸಾವಿತ್ರಿಬಾಯಿ ಫುಲೆ"],["2",0,"ರಮ್ಯ ಸೃಷ್ಟಿ"],["2",0,"ನನ್ನ ಬಾಲ್ಯ"]]},{"g":"7","s":"ಗಣಿತ","m":"ಕನ್ನಡ","l":[["2",0,"ಜ್ಯಾಮಿತೀಯ ಅವಳಿಗಳು"],["2",0,"ಪೂರ್ಣಾಂಕಗಳ ಮೇಲಿನ ಕ್ರಿಯೆಗಳು"],["2",0,"ಸಾಮಾನ್ಯ ಅಂಶವನ್ನು ಕಂಡುಹಿಡಿಯುವುದು"],["2",0,"ಬಿಂದುವಿನ ಆಚೆಗೆ ಮತ್ತೊಂದು ಇಣುಕು ನೋಟ"],["2",0,"ಚುಕ್ಕೆಗಳನ್ನು ಜೋಡಿಸುವುದು"],["2",0,"ರಚನೆಗಳು ಮತ್ತು ನೆಲ ಹಾಸುಗಳು"],["2",0,"ಅವ್ಯಕ್ತವನ್ನು ಕಂಡು ಹಿಡಿಯುವುದು"]]},{"g":"7","s":"ವಿಜ್ಞಾನ","m":"ಕನ್ನಡ","l":[["1",1,"ನಿರಂತರವಾಗಿ ಬದಲಾಗುತ್ತಿರುವ ವಿಜ್ಞಾನದ ಜಗತ್ತು"],["1",2,"ವಸ್ತುಗಳ ಅನ್ವೇಷಣೆ: ಆಮ್ಲೀಯ, ಪ್ರತ್ಯಾಮ್ಲೀಯ ಮತ್ತು ತಟಸ್ಥ"],["1",3,"ವಿದ್ಯುಚ್ಛಕ್ತಿ: ಮಂಡಲಗಳು ಮತ್ತು ಅದರ ಘಟಕಗಳು"],["1",4,"ಲೋಹಗಳು ಮತ್ತು ಅಲೋಹಗಳ ಜಗತ್ತು"],["1",5,"ನಮ್ಮ ಸುತ್ತಲಿನ ಬದಲಾವಣೆಗಳು: ಭೌತ ಮತ್ತು ರಾಸಾಯನಿಕ"],["1",6,"ಹದಿಹರೆಯ: ಬೆಳವಣಿಗೆ ಮತ್ತು ಬದಲಾವಣೆಯ ಒಂದು ಹಂತ"],["2",7,"ನಿಸರ್ಗದಲ್ಲಿ ಉಷ್ಣ ವರ್ಗಾವಣೆ"],["2",8,"ಕಾಲ ಮತ್ತು ಚಲನೆಯ ಅಳತೆ"],["2",9,"ಪ್ರಾಣಿಗಳಲ್ಲಿ ಜೀವ ಕ್ರಿಯೆಗಳು"],["2",10,"ಸಸ್ಯಗಳಲ್ಲಿ ಜೀವ ಕ್ರಿಯೆಗಳು"],["2",11,"ಬೆಳಕು: ನೆರಳುಗಳು ಮತ್ತು ಪ್ರತಿಫಲನಗಳು"],["2",12,"ಭೂಮಿ, ಚಂದ್ರ ಮತ್ತು ಸೂರ್ಯ"]]},{"g":"7","s":"ಸಮಾಜ ವಿಜ್ಞಾನ","m":"ಕನ್ನಡ","l":[["1",1,"ಜಗತ್ತಿನ ಪ್ರಮುಖ ಘಟನೆಗಳು"],["1",2,"ಮಧ್ಯಯುಗದ ಯುರೋಪ್"],["1",3,"ಭಾರತಕ್ಕೆ ಐರೋಪ್ಯರ ಆಗಮನ"],["1",4,"ಹದಿನೆಂಟನೇ ಶತಮಾನದ ಭಾರತ (ಸಾ.ಶ. 1707-1757)"],["1",5,"ಬ್ರಿಟಿಷ್ ಪ್ರಾಬಲ್ಯದ ಬೆಳವಣಿಗೆ (ಸಾ.ಶ 1758-1856)"],["1",6,"ಬ್ರಿಟಿಷ್ ಆಳ್ವಿಕೆಯ ಪರಿಣಾಮಗಳು"],["1",7,"ಮೈಸೂರು ಮತ್ತು ಇತರ ಸಂಸ್ಥಾನಗಳು"],["1",8,"ಭಕ್ತಿ ಪಂಥ ಹಾಗೂ ಸೂಫಿ ಪರಂಪರೆ"],["1",9,"ಶಾಸಕಾಂಗ, ಕಾರ್ಯಾಂಗ ಮತ್ತು ನ್ಯಾಯಾಂಗ ಪರಿಭಾಷೆಗಳ ಪರಿಚಯ"],["1",10,"ಕೇಂದ್ರ ಸರ್ಕಾರ"],["1",11,"ರಾಜ್ಯ ಸರ್ಕಾರ"],["1",12,"ಭಾರತದ ಪ್ರಾಕೃತಿಕ ವಿಭಾಗಗಳು"],["1",13,"ಉತ್ತರ ಅಮೇರಿಕಾ ಖಂಡ"],["1",14,"ದಕ್ಷಿಣ ಅಮೇರಿಕಾ ಖಂಡ"],["2",15,"ಸಾಮಾಜಿಕ ಧಾರ್ಮಿಕ ಸುಧಾರಣೆ"],["2",16,"ಭಾರತದ ಪ್ರಥಮ ಸ್ವಾತಂತ್ರ್ಯ ಸಂಗ್ರಾಮ (1857-1858)"],["2",17,"ಸ್ವಾತಂತ್ರ್ಯ ಚಳುವಳಿ"],["2",18,"ಕರ್ನಾಟಕದ ಏಕೀಕರಣ ಮತ್ತು ಗಡಿ ವಿವಾದಗಳು"],["2",19,"ಕರ್ನಾಟಕದ ಸಮಾಜಮುಖಿ ಚಳವಳಿಗಳು"],["2",20,"ಕರ್ನಾಟಕ ಆರ್ಥಿಕ ಮತ್ತು ಸಾಮಾಜಿಕ ಪರಿವರ್ತನೆ"],["2",21,"ವಿವಿಧ ಕ್ಷೇತ್ರಗಳಲ್ಲಿ ಮುನ್ನಡೆ"],["2",22,"ನ್ಯಾಯಾಂಗ"],["2",23,"ರಕ್ಷಣಾ ಪಡೆಗಳು"],["2",24,"ಭಾರತ ಮತ್ತು ನೆರೆ ದೇಶಗಳು"],["2",25,"ವಿಶ್ವಸಂಸ್ಥೆ"],["2",26,"ಆಸ್ಟ್ರೇಲಿಯಾ"],["2",27,"ಅಂಟಾರ್ಟಿಕಾ"]]},{"g":"7","s":"ಹಿಂದಿ","m":"ಕನ್ನಡ","l":[["2",0,"दिल्ली"],["2",0,"मेरी अभिलाषा है"],["2",0,"समझदार राजू"],["2",0,"मित्र के नाम पत्र"],["2",0,"बोल उठी बिटिया"],["2",0,"अक्ल चली, बला टली"],["2",0,"गिनती (71-100)"],["2",0,"बूूँद बूूँद से सागर"],["2",0,"सिकंदर और पुरुरवा"]]},{"g":"8","s":"ಇಂಗ್ಲಿಷ್","m":"ಕನ್ನಡ","l":[["2",0,"The Swan and the Princess"],["2",0,"Somebody's Mother"],["2",0,"All the World Her Stage"],["2",0,"Coromandel Fishers"],["2",0,"The Emperor's New Clothes"],["2",0,"Machine"],["2",0,"Luther Burbank"],["2",0,"The Axe in the Wood"],["2",0,"The Earthquake"],["2",0,"Lal Bahadur Shastri"],["2",0,"The First Woman in Space"]]},{"g":"8","s":"ಗಣಿತ","m":"ಕನ್ನಡ","l":[["2",0,"ವೇಷಧಾರಿ ಭಿನ್ನರಾಶಿಗಳು"],["2",0,"ಬೋಧಾಯನ-ಪೈಥಾಗೊರಸ್ ಪ್ರಮೇಯ"],["2",0,"ಸಮಾನುಪಾತತೆಯ ತಾರ್ಕಿಕತೆ"],["2",0,"ಕೆಲವು ಜ್ಯಾಮಿತೀಯ ವಿಷಯಗಳನ್ನು ಅನ್ವೇಷಿಸುವುದು"],["2",0,"ಚುಕ್ಕೆಗಳು ಮತ್ತು ರೇಖೆಗಳ ಮೂಲಕ ಕಥೆಗಳು"],["2",0,"ಬೀಜಗಣಿತ ಆಟ"],["2",0,"ವಿಸ್ತೀರ್ಣ"]]},{"g":"8","s":"ವಿಜ್ಞಾನ","m":"ಕನ್ನಡ","l":[["1",1,"ವಿಜ್ಞಾನದ ಸಂಶೋಧಕ ಜಗತ್ತನ್ನು ಅನ್ವೇಷಿಸುವುದು"],["1",2,"ಅಗೋಚರ ಜೀವ ಜಗತ್ತು: ನಮ್ಮ ಬರಿಗಣ್ಣಿನ ಆಚೆ"],["1",3,"ಆರೋಗ್ಯ: ಅನನ್ಯ ನಿಧಿ"],["1",4,"ವಿದ್ಯುಚ್ಛಕ್ತಿ: ಕಾಂತೀಯ ಮತ್ತು ಉಷ್ಣದ ಪರಿಣಾಮಗಳು"],["1",5,"ಬಲಗಳನ್ನು ಅನ್ವೇಷಿಸುವುದು"],["1",6,"ಒತ್ತಡ, ಮಾರುತಗಳು, ಬಿರುಗಾಳಿಗಳು ಮತ್ತು ಚಂಡಮಾರುತಗಳು"],["1",7,"ದ್ರವ್ಯದ ಕಣಗಳ ಸ್ವಭಾವ"],["2",8,"ದ್ರವ್ಯದ ಸ್ವಭಾವ: ಧಾತುಗಳು, ಸಂಯುಕ್ತಗಳು ಮತ್ತು ಮಿಶ್ರಣಗಳು"],["2",9,"ದ್ರಾವ್ಯ, ದ್ರಾವಕ ಮತ್ತು ದ್ರಾವಣಗಳ ಅದ್ಭುತ ಜಗತ್ತು"],["2",10,"ಬೆಳಕು - ದರ್ಪಣಗಳು ಮತ್ತು ಮಸೂರಗಳು"],["2",11,"ಬಾನಂಗಳದ ಗಡಿಯಾರ"],["2",12,"ನಿಸರ್ಗ ಸಾಮರಸ್ಯದಿಂದ ಹೇಗೆ ಕೆಲಸ ಮಾಡುತ್ತದೆ?"],["2",13,"ನಮ್ಮ ಮನೆ : ಭೂಮಿ, ಜೀವಸಂಕುಲಗಳನ್ನು ಪೋಷಿಸುವ ಒಂದು ಅನನ್ಯ ಗ್ರಹ"]]},{"g":"8","s":"ಸಮಾಜ ವಿಜ್ಞಾನ","m":"ಕನ್ನಡ","l":[["2",16,"ಮೌರ್ಯರು ಮತ್ತು ಕುಶಾಣರು"],["2",17,"ಗುಪ್ತರು ಮತ್ತು ವರ್ಧನರು"],["2",18,"ದಕ್ಷಿಣ ಭಾರತದ ರಾಜವಂಶಗಳು (ಶಾತವಾಹನರು, ಕದಂಬರು ಮತ್ತು ಗಂಗರು)"],["2",19,"ಬಾದಾಮಿಯ ಚಾಲುಕ್ಯರು ಮತ್ತು ಕಂಚಿಯ ಪಲ್ಲವರು"],["2",20,"ಮಾನ್ಯಖೇಟದ ರಾಷ್ಟ್ರಕೂಟರು ಮತ್ತು ಕಲ್ಯಾಣದ ಚಾಲುಕ್ಯರು"],["2",21,"ಚೋಳರು ಮತ್ತು ದ್ವಾರಸಮುದ್ರದ ಹೊಯ್ಸಳರು"],["2",22,"ಪ್ರಜಾಪ್ರಭುತ್ವ"],["2",23,"ಸ್ಥಳೀಯ ಸ್ವಯಂ ಸರ್ಕಾರಗಳು"],["2",24,"ದಿನನಿತ್ಯದ ಜೀವನದಲ್ಲಿ ಸಮಾಜಶಾಸ್ತ್ರ"],["2",25,"ಸಮಾಜದ ಪ್ರಕಾರಗಳು"],["2",26,"ಜಲಗೋಳ"],["2",27,"ಜೀವಗೋಳ"],["2",28,"ಅರ್ಥಶಾಸ್ತ್ರದ ಮೂಲ ಪರಿಕಲ್ಪನೆಗಳು"],["2",29,"ವಿವಿಧ ವ್ಯವಹಾರ ಸಂಘಟನೆಗಳ ಹುಟ್ಟು"],["2",30,"ದೊಡ್ಡ ಪ್ರಮಾಣದ ವ್ಯವಹಾರ ಸಂಘಟನೆಗಳು"]]},{"g":"8","s":"ಹಿಂದಿ","m":"ಕನ್ನಡ","l":[["2",0,"अभिनव गीत"],["2",0,"वृक्षप्रेमी तिम्मक्का"],["2",0,"हरा घोड़ा"],["2",0,"चुंबक है धरती हमारी"],["2",0,"जीवनधात्री - वर्षा"],["2",0,"भारतीय त्योहार"],["2",0,"संतुलित आहार"],["2",0,"कबीर के दोहे"]]},{"g":"9","s":"ಸಮಾಜ ವಿಜ್ಞಾನ","m":"ಕನ್ನಡ","l":[["2",17,"ಅಹೋಮ್ ರಾಜಮನೆತನ, ಮೊಘಲರು ಮತ್ತು ಮರಾಠರು"],["2",18,"ಭಕ್ತಿ ಪಂಥ"],["2",19,"ಯುರೋಪ್: ಮಧ್ಯಯುಗ ಹಾಗೂ ಆಧುನಿಕ ಯುಗ"],["2",20,"ಕ್ರಾಂತಿ ಹಾಗೂ ರಾಷ್ಟ್ರ ಪ್ರಭುತ್ವಗಳ ಉದಯ"],["2",21,"ಚುನಾವಣಾ ವ್ಯವಸ್ಥೆ"],["2",22,"ದೇಶದ ರಕ್ಷಣೆ"],["2",23,"ರಾಷ್ಟ್ರೀಯ ಭಾವೈಕ್ಯತೆ"],["2",24,"ಅಂತರರಾಷ್ಟ್ರೀಯ ಸಂಬಂಧಗಳ ಅಧ್ಯಯನ ಒಂದು ಪರಿಚಯ"],["2",25,"ಸಾಮಾಜೀಕರಣ ಹಾಗೂ ಕುಟುಂಬದ ಸಂಬಂಧಗಳು"],["2",26,"ಸಮುದಾಯ"],["2",27,"ಕರ್ನಾಟಕದ ಖನಿಜ ಸಂಪನ್ಮೂಲಗಳು"],["2",28,"ಕರ್ನಾಟಕದಲ್ಲಿ ಸಾರಿಗೆ ವ್ಯವಸ್ಥೆ"],["2",29,"ಕರ್ನಾಟಕದ ಕೈಗಾರಿಕೆಗಳು"],["2",30,"ಕರ್ನಾಟಕದ ಪ್ರಮುಖ ಪ್ರವಾಸಿ ಕೇಂದ್ರಗಳು"],["2",31,"ಹಣ ಮತ್ತು ಸಾಲ"],["2",32,"ಶ್ರಮ ಮತ್ತು ಉದ್ಯೋಗ"],["2",33,"ಮಾರುಕಟ್ಟೆ ನಿರ್ವಹಣೆ"]]}];
+            const MEDIA = ['ಕನ್ನಡ', 'ಆಂಗ್ಲ', 'ಉರ್ದು', 'ಮರಾಠಿ', 'ದ್ವಿಭಾಷಾ'];
+            const DEFAULT_SUBJECTS = ['ಕನ್ನಡ', 'ಇಂಗ್ಲಿಷ್', 'ಹಿಂದಿ', 'ಗಣಿತ', 'ವಿಜ್ಞಾನ', 'ಸಮಾಜ ವಿಜ್ಞಾನ', 'ಪರಿಸರ ಅಧ್ಯಯನ'];
+            const DEFAULT_BANDS = [['A+', 90], ['A', 70], ['B+', 50], ['B', 30], ['C', 0]];
+            const esc = v => String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+            const sess = () => (typeof currentSession !== 'undefined' && currentSession) ? currentSession : {};
+            const isSchool = () => !!(sess().isLoggedIn && sess().role === 'school' && sess().diseCode && sess().diseCode !== 'ALL');
+            const isAdminNow = () => !!(sess().isLoggedIn && sess().role === 'admin');
+            const dise = () => String(sess().diseCode || '').trim();
+            const gradeOf = cls => { const m = String(cls || '').match(/\d+/); return m ? m[0] : ''; };
+            const FP = (...a) => new firebase.firestore.FieldPath(...a);
+            const docKey = (g, s, m) => `${g}__${s}__${m}`.replace(/[\/]/g, '-');
+            const lessonLabel = l => `${l[1] ? l[1] + '. ' : ''}${l[2]}`;
+            const lessonKey = l => `${l[0]}|${String(l[2]).replace(/\s+/g, '')}`;
+            // Firestore ನಲ್ಲಿ ಪಟ್ಟಿಯೊಳಗೆ ಪಟ್ಟಿ (nested array) ಉಳಿಸಲು ಆಗುವುದಿಲ್ಲ → ಪಾಠವನ್ನು {p,n,t} ವಸ್ತುವಾಗಿ ಉಳಿಸುವುದು
+            const encL = l => ({ p: String(l[0]), n: Number(l[1]) || 0, t: String(l[2]) });
+            const decL = x => Array.isArray(x) ? x : [String((x && x.p) || '1'), Number(x && x.n) || 0, String((x && x.t) || '')];
+            const decDoc = d => {
+                d = d || {};
+                d.tests = d.tests || {}; d.marks = d.marks || {};
+                Object.keys(d.tests).forEach(id => { d.tests[id].lessons = (d.tests[id].lessons || []).map(decL); });
+                d.custom = (d.custom || []).map(decL);
+                return d;
+            };
+
+            // ---------------- ವಿಷಯ / ಮಾಧ್ಯಮ ಹೆಸರುಗಳ ಏಕರೂಪತೆ ----------------
+            function normSubject(s) {
+                s = String(s || ''); const t = s.toLowerCase();
+                if (s.includes('ಸಮಾಜ') || t.includes('social')) return 'ಸಮಾಜ ವಿಜ್ಞಾನ';
+                if (s.includes('ವಿಜ್ಞಾನ') || t.includes('science')) return 'ವಿಜ್ಞಾನ';
+                if (s.includes('ಗಣಿತ') || t.includes('math')) return 'ಗಣಿತ';
+                if (s.includes('ಪರಿಸರ') || t.includes('evs') || t.includes('environment')) return 'ಪರಿಸರ ಅಧ್ಯಯನ';
+                if (t.includes('english') || s.includes('ಇಂಗ್ಲಿಷ್') || s.includes('ಆಂಗ್ಲ')) return 'ಇಂಗ್ಲಿಷ್';
+                if (s.includes('हिन्दी') || s.includes('हिंदी') || s.includes('ಹಿಂದಿ') || t.includes('hindi')) return 'ಹಿಂದಿ';
+                if (s.includes('ಕನ್ನಡ') || t.includes('kannada')) return 'ಕನ್ನಡ';
+                if (s.includes('ಮರಾಠಿ') || t.includes('marathi') || s.includes('मराठी')) return 'ಮರಾಠಿ';
+                if (s.includes('ಉರ್ದು') || t.includes('urdu') || s.includes('اردو')) return 'ಉರ್ದು';
+                if (s.includes('ಸಂಸ್ಕೃತ') || t.includes('sanskrit') || s.includes('संस्कृत')) return 'ಸಂಸ್ಕೃತ';
+                if (s.includes('ದೈಹಿಕ') || t.includes('physical')) return 'ದೈಹಿಕ ಶಿಕ್ಷಣ';
+                return s.trim();
+            }
+            function normMedium(s) {
+                s = String(s || ''); const t = s.toLowerCase();
+                if (s.includes('ದ್ವಿಭಾಷ') || t.includes('bilingual')) return 'ದ್ವಿಭಾಷಾ';
+                if (t.includes('urdu') || s.includes('ಉರ್ದು')) return 'ಉರ್ದು';
+                if (t.includes('marathi') || s.includes('ಮರಾಠಿ')) return 'ಮರಾಠಿ';
+                if (t.includes('english') || s.includes('ಆಂಗ್ಲ') || s.includes('ಇಂಗ್ಲಿಷ್')) return 'ಆಂಗ್ಲ';
+                return 'ಕನ್ನಡ';
+            }
+
+            // ---------------- ಪಾಠ ಪಟ್ಟಿ (Catalog) ----------------
+            const catalogCache = {}; // grade → [{s,m,l}]
+            async function loadCatalog(g) {
+                if (catalogCache[g]) return catalogCache[g];
+                const list = BUILTIN.filter(x => x.g === g).map(x => ({ s: x.s, m: x.m, l: x.l.slice() }));
+                try {
+                    const d = await db.collection('ksrms_system').doc('lba_lessons_' + g).get();
+                    const items = d.exists ? ((d.data() || {}).items || []) : [];
+                    const removed = d.exists ? new Set((d.data() || {}).removed || []) : new Set();
+                    items.forEach(it => {
+                        let e = list.find(x => x.s === it.s && x.m === it.m);
+                        if (!e) { e = { s: it.s, m: it.m, l: [] }; list.push(e); }
+                        const have = new Set(e.l.map(lessonKey));
+                        (it.l || []).map(decL).forEach(l => { if (!have.has(lessonKey(l))) { e.l.push(l); have.add(lessonKey(l)); } });
+                    });
+                    list.forEach(e => { e.l = e.l.filter(l => !removed.has(`${e.s}|${e.m}|${lessonKey(l)}`)); e.l.sort((a, b) => (a[0] - b[0]) || ((a[1] || 999) - (b[1] || 999))); });
+                } catch (e) {}
+                catalogCache[g] = list;
+                return list;
+            }
+
+            // ಬೋಧನಾ ಮಿತ್ರ JSON (ಪ್ರಶ್ನೆಗಳು ಮಿಶ್ರವಾಗಿದ್ದರೂ, JSON ತಪ್ಪಿದ್ದರೂ) → ಪಾಠಗಳು
+            function extractLessonsFromText(txt) {
+                const F = k => new RegExp(`"${k}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`);
+                const RX = { grade: F('grade'), cls: F('class'), subject: F('subject'), medium: F('medium'), part: F('part'), chapter: F('chapter') };
+                const mix = /[ऀ-ॿ].*[ಀ-೿]|[ಀ-೿].*[ऀ-ॿ]/;
+                const out = {}; // key g|s|m → Map(lessonKey → lesson)
+                String(txt).split('{').forEach(chunk => {
+                    const get = k => { const m = chunk.match(RX[k]); return m ? m[1].replace(/\\n/g, ' ').replace(/\\"/g, '"') : ''; };
+                    const ch = get('chapter'); if (!ch) return;
+                    const gm = (get('grade') || get('cls')).match(/\d+/); if (!gm) return;
+                    if (mix.test(ch)) return;
+                    const pm = (get('part') || '1').match(/\d/);
+                    const nm = ch.match(/^\s*(\d+)\s*[.)\-:]\s*(.+)$/);
+                    const lesson = [pm ? pm[0] : '1', nm ? Number(nm[1]) : 0, (nm ? nm[2] : ch).trim()];
+                    const key = `${gm[0]}|${normSubject(get('subject'))}|${normMedium(get('medium'))}`;
+                    const map = out[key] = out[key] || new Map();
+                    const lk = lessonKey(lesson);
+                    if (!map.has(lk)) map.set(lk, lesson);
+                    else if (lesson[1] && !map.get(lk)[1]) map.get(lk)[1] = lesson[1];
+                });
+                return out;
+            }
+
+            // ---------------- ಗ್ರೇಡ್ ನಿಯಮ ----------------
+            let BANDS = DEFAULT_BANDS;
+            (async () => { try { const d = await db.collection('ksrms_system').doc('lba_config').get(); if (d.exists && Array.isArray((d.data() || {}).bands)) BANDS = d.data().bands.map(b => [b.g, Number(b.min)]); } catch (e) {} })();
+            const gradeForPct = p => { if (p === null || isNaN(p)) return ''; const b = BANDS.slice().sort((a, c) => c[1] - a[1]).find(x => p >= x[1]); return b ? b[0] : ''; };
+            const gradeColor = g => ({ 'A+': '#0f5132', 'A': '#198754', 'B+': '#0d6efd', 'B': '#b8860b', 'C': '#dc3545' }[g] || '#333');
+
+            // ---------------- ಅನುಮತಿ ----------------
+            function canEditClass(cls) {
+                if (!isSchool()) return false;
+                const t = sess().teacher;
+                if (t) return (t.classes || []).includes('*') || (t.classes || []).includes(cls);
+                if (sess().plan === 'teacher') { const p = sess().pack || {}; return cls === p.classTeacherOf || (p.subjectClasses || []).includes(cls); }
+                return true;
+            }
+
+            // ---------------- ಸ್ಥಿತಿ ----------------
+            const S = { cls: '', subject: '', medium: 'ಕನ್ನಡ', doc: null, unsub: null, catalog: [] };
+            try { const p = JSON.parse(localStorage.getItem('ksrms_lba_prefs') || '{}'); Object.assign(S, { cls: p.cls || '', subject: p.subject || '', medium: p.medium || 'ಕನ್ನಡ' }); } catch (e) {}
+            const savePrefs = () => { try { localStorage.setItem('ksrms_lba_prefs', JSON.stringify({ cls: S.cls, subject: S.subject, medium: S.medium })); } catch (e) {} };
+            const lbaRef = () => db.collection('ksrms_schools').doc(dise()).collection('lba').doc(docKey(gradeOf(S.cls), S.subject, S.medium));
+            const students = () => (sampleStudents || []).filter(s => s && s.className === S.cls);
+            const testsSorted = () => { const t = (S.doc && S.doc.tests) || {}; return Object.keys(t).map(id => Object.assign({ id }, t[id])).sort((a, b) => (a.no || 0) - (b.no || 0)); };
+            const markOf = (sid, tid) => { const m = S.doc && S.doc.marks && S.doc.marks[sid]; const v = m ? m[tid] : undefined; return (v === undefined || v === null || v === '') ? '' : v; };
+            function studentSummary(sid, tests) {
+                const pcts = [], raws = [];
+                tests.forEach(t => { const v = markOf(sid, t.id); if (v !== '' && !isNaN(Number(v)) && Number(t.max) > 0) { pcts.push(Number(v) / Number(t.max) * 100); raws.push(Number(v)); } });
+                if (!pcts.length) return { pct: null, grade: '', avgRaw: null };
+                const pct = pcts.reduce((a, b) => a + b, 0) / pcts.length;
+                return { pct, grade: gradeForPct(pct), avgRaw: raws.reduce((a, b) => a + b, 0) / raws.length };
+            }
+
+            // ---------------- ಸೆಕ್ಷನ್ ಮತ್ತು ನ್ಯಾವ್ ಬಟನ್ ----------------
+            function ensureSection() {
+                if (document.getElementById('lbaSection')) return;
+                const mc = document.getElementById('mainContainer'); if (!mc) return;
+                const sec = document.createElement('section');
+                sec.id = 'lbaSection'; sec.className = 'content-section d-none';
+                sec.innerHTML = `<div class="card shadow-sm border-0"><div class="card-body" id="lbaBody"></div></div>`;
+                mc.appendChild(sec);
+                const marksBtn = document.querySelector('button.nav-tab-btn[onclick*="marksSection"]');
+                const li = marksBtn && marksBtn.closest('li');
+                if (li && !document.getElementById('lbaNavBtn')) {
+                    const nli = document.createElement('li'); nli.className = 'nav-item';
+                    nli.innerHTML = `<button id="lbaNavBtn" class="btn btn-outline-light me-2 nav-tab-btn" onclick="showSection('lbaSection', this)">📘 LBA</button>`;
+                    li.parentNode.insertBefore(nli, li.nextSibling);
+                }
+            }
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ensureSection); else ensureSection();
+            if (typeof showSection === 'function') {
+                const _ss = showSection;
+                showSection = function (id, btn) {
+                    const r = _ss.apply(this, arguments);
+                    if (id === 'lbaSection') { const sec = document.getElementById('lbaSection'); if (sec) sec.classList.remove('d-none'); openLBA(); }
+                    else stopListen();
+                    return r;
+                };
+            }
+            function stopListen() { if (S.unsub) { try { S.unsub(); } catch (e) {} S.unsub = null; } }
+
+            // ---------------- ಮುಖ್ಯ LBA ಪರದೆ ----------------
+            async function openLBA() {
+                const body = document.getElementById('lbaBody'); if (!body) return;
+                if (!isSchool()) { body.innerHTML = `<div class="alert alert-warning mb-0">📘 LBA ಬಳಸಲು ಶಾಲೆ / ಶಿಕ್ಷಕರ ಲಾಗಿನ್ ಆಗಿ.</div>`; return; }
+                const classes = [...new Set((sampleStudents || []).map(s => s && s.className).filter(Boolean))];
+                const order = (typeof ALL_CLASSES_LIST !== 'undefined') ? ALL_CLASSES_LIST : [];
+                classes.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+                if (!S.cls || !classes.includes(S.cls)) S.cls = classes[0] || '';
+                const g = gradeOf(S.cls);
+                S.catalog = g ? await loadCatalog(g) : [];
+                const catSubs = S.catalog.filter(x => x.m === S.medium).map(x => x.s);
+                const subs = [...new Set([...catSubs, ...DEFAULT_SUBJECTS, ...(S.subject ? [S.subject] : [])])];
+                if (!S.subject) S.subject = subs[0];
+                body.innerHTML = `
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                        <h5 class="fw-bold mb-0">📘 LBA — ಕಲಿಕಾ ಆಧಾರಿತ ಮೌಲ್ಯಮಾಪನ (ಘಟಕ ಪರೀಕ್ಷೆಗಳು)</h5>
+                        <small class="text-muted">FA/SA ಅಂಕಗಳಿಂದ ಪ್ರತ್ಯೇಕ</small></div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-6 col-md-3"><label class="small fw-bold mb-0">ತರಗತಿ</label><select id="lbaCls" class="form-select form-select-sm">${classes.map(c => `<option ${c === S.cls ? 'selected' : ''}>${esc(c)}</option>`).join('') || '<option value="">— ಮಕ್ಕಳಿಲ್ಲ —</option>'}</select></div>
+                        <div class="col-6 col-md-3"><label class="small fw-bold mb-0">ಮಾಧ್ಯಮ</label><select id="lbaMed" class="form-select form-select-sm">${MEDIA.map(m => `<option ${m === S.medium ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+                        <div class="col-8 col-md-4"><label class="small fw-bold mb-0">ವಿಷಯ</label><select id="lbaSub" class="form-select form-select-sm">${subs.map(s => `<option ${s === S.subject ? 'selected' : ''}>${esc(s)}</option>`).join('')}<option value="__other">➕ ಬೇರೆ ವಿಷಯ…</option></select></div>
+                        <div class="col-4 col-md-2 d-flex align-items-end"><span class="small text-muted" id="lbaRO"></span></div>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2 mb-3">
+                        <button type="button" class="btn btn-sm btn-success fw-bold" id="lbaAddTest">➕ ಹೊಸ ಘಟಕ ಪರೀಕ್ಷೆ</button>
+                        <button type="button" class="btn btn-sm btn-primary fw-bold" id="lbaImport">📥 ಸರ್ಕಾರಿ (SATS) Excel ಆಮದು</button>
+                        <button type="button" class="btn btn-sm btn-dark fw-bold" id="lbaPrint">🖨️ ವರದಿ / PDF</button>
+                        <input type="file" id="lbaFile" accept=".xlsx,.xls" class="d-none">
+                    </div>
+                    <div id="lbaGrid"><div class="text-muted p-3">⏳</div></div>`;
+                body.querySelector('#lbaCls').onchange = e => { S.cls = e.target.value; savePrefs(); openLBA(); };
+                body.querySelector('#lbaMed').onchange = e => { S.medium = e.target.value; savePrefs(); openLBA(); };
+                body.querySelector('#lbaSub').onchange = e => {
+                    if (e.target.value === '__other') {
+                        const n = prompt('ವಿಷಯದ ಹೆಸರು:', '');
+                        if (n && n.trim()) S.subject = normSubject(n.trim());
+                    } else S.subject = e.target.value;
+                    savePrefs(); openLBA();
+                };
+                body.querySelector('#lbaAddTest').onclick = () => editTest(null);
+                body.querySelector('#lbaImport').onclick = () => body.querySelector('#lbaFile').click();
+                body.querySelector('#lbaFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importExcel(f); };
+                body.querySelector('#lbaPrint').onclick = printReport;
+                const editable = canEditClass(S.cls);
+                body.querySelector('#lbaRO').textContent = editable ? '' : '👁️ ನೋಡಲು ಮಾತ್ರ';
+                ['lbaAddTest', 'lbaImport'].forEach(id => { body.querySelector('#' + id).disabled = !editable; });
+                listen();
+            }
+
+            function listen() {
+                stopListen();
+                if (!S.cls) { renderGrid(); return; }
+                S.doc = null;
+                S.unsub = lbaRef().onSnapshot(d => { S.doc = decDoc(d.exists ? d.data() : null); renderGrid(); },
+                    e => { const g = document.getElementById('lbaGrid'); if (g) g.innerHTML = `<div class="alert alert-danger">LBA ಡೇಟಾ ತೆರೆಯಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ (${esc(e && e.code)}). ಹೊಸ Firebase Rules Publish ಆಗಿದೆಯೇ ನೋಡಿ.</div>`; });
+            }
+
+            function renderGrid() {
+                const box = document.getElementById('lbaGrid'); if (!box) return;
+                if (!S.cls) { box.innerHTML = '<div class="text-muted">ಮೊದಲು ವಿದ್ಯಾರ್ಥಿಗಳನ್ನು ಸೇರಿಸಿ.</div>'; return; }
+                if (!S.doc) return;
+                // ಮರು-ಚಿತ್ರಿಸುವ ಮೊದಲು: scroll ಸ್ಥಾನ ಮತ್ತು ಈಗ ಟೈಪ್ ಮಾಡುತ್ತಿರುವ ಮಗುವಿನ ಕೋಶ ನೆನಪಿಡಿ
+                const oldWrap = box.querySelector('.table-responsive');
+                const keep = {
+                    top: oldWrap ? oldWrap.scrollTop : 0, left: oldWrap ? oldWrap.scrollLeft : 0, winY: window.scrollY, winX: window.scrollX,
+                    focus: null
+                };
+                const act = document.activeElement;
+                if (act && box.contains(act) && act.classList.contains('lba-in')) {
+                    keep.focus = { sid: act.getAttribute('data-sid'), tid: act.getAttribute('data-tid'), val: act.value, dirty: act.value !== act.defaultValue, s0: act.selectionStart, s1: act.selectionEnd };
+                }
+                const tests = testsSorted();
+                const sts = students();
+                const editable = canEditClass(S.cls);
+                if (!tests.length) {
+                    box.innerHTML = `<div class="alert alert-light border text-center">ಈ ವಿಷಯಕ್ಕೆ ಇನ್ನೂ ಯಾವುದೇ ಘಟಕ ಪರೀಕ್ಷೆ ಇಲ್ಲ.<br>"➕ ಹೊಸ ಘಟಕ ಪರೀಕ್ಷೆ" ಒತ್ತಿ, ಅಥವಾ ಸರ್ಕಾರಿ ವೆಬ್‌ಸೈಟ್‌ನ Excel ಆಮದು ಮಾಡಿ.</div>`;
+                    return;
+                }
+                const counts = {};
+                const head = tests.map(t => `<th style="min-width:110px;">
+                        <div class="d-flex justify-content-between align-items-center"><span>ಪ.${t.no}${t.satsNo !== undefined && Number(t.satsNo) !== Number(t.no) ? `<span class="fw-normal" style="font-size:9px;"> (SATS ${t.satsNo})</span>` : ''}</span>${editable ? `<button type="button" class="btn btn-link btn-sm p-0 text-white" data-edit="${esc(t.id)}" title="ಬದಲಿಸಿ">✏️</button>` : ''}</div>
+                        <div class="fw-normal" style="font-size:10px;line-height:1.2;">${(t.lessons || []).map(l => esc(lessonLabel(l))).join('<br>') || '<i>ಪಾಠ ಆಯ್ಕೆ ಮಾಡಿಲ್ಲ</i>'}</div>
+                        <div class="fw-normal" style="font-size:10px;">ಗರಿಷ್ಠ ${t.max}${t.date ? ' · ' + esc(t.date) : ''}</div></th>`).join('');
+                const rows = sts.map((s, i) => {
+                    const sum = studentSummary(String(s.id), tests);
+                    if (sum.grade) counts[sum.grade] = (counts[sum.grade] || 0) + 1;
+                    return `<tr>
+                        <td>${i + 1}</td><td class="text-start fw-semibold">${esc(s.name)}<div class="text-muted" style="font-size:10px;">${esc(s.sats || '')}</div></td>
+                        ${tests.map(t => {
+                            const v = markOf(String(s.id), t.id);
+                            const g = v === '' ? '' : gradeForPct(Number(v) / Number(t.max) * 100);
+                            return `<td><div class="d-flex align-items-center gap-1 justify-content-center">
+                                <input type="text" inputmode="decimal" autocomplete="off" maxlength="5" class="form-control form-control-sm text-center lba-in" style="width:56px;" value="${esc(v)}" data-sid="${esc(s.id)}" data-tid="${esc(t.id)}" ${editable ? '' : 'disabled'}>
+                                <b style="color:${gradeColor(g)};min-width:22px;font-size:12px;">${g}</b></div></td>`;
+                        }).join('')}
+                        <td class="fw-bold">${sum.pct === null ? '-' : sum.pct.toFixed(1) + '%'}</td>
+                        <td class="fw-bold" style="color:${gradeColor(sum.grade)}">${sum.grade || '-'}</td></tr>`;
+                }).join('');
+                box.innerHTML = `
+                    <div class="small mb-2">ಗ್ರೇಡ್ ಎಣಿಕೆ: ${BANDS.map(b => `<span class="badge me-1" style="background:${gradeColor(b[0])}">${b[0]}: ${counts[b[0]] || 0}</span>`).join('')}
+                        <span class="text-muted ms-2">(ಗ್ರೇಡ್ ಶೇಕಡಾ ಆಧಾರದಲ್ಲಿ: ${BANDS.filter(b => b[1] > 0).map(b => `${b[0]} ≥${b[1]}%`).join(', ')})</span></div>
+                    <div class="table-responsive" style="max-height:70vh;"><table class="table table-sm table-bordered align-middle text-center mb-0" style="font-size:12px;">
+                        <thead class="table-dark" style="position:sticky;top:0;z-index:2;"><tr><th>#</th><th class="text-start" style="min-width:170px;">ವಿದ್ಯಾರ್ಥಿ / SATS</th>${head}<th>ಸರಾಸರಿ</th><th>ಗ್ರೇಡ್</th></tr></thead>
+                        <tbody>${rows || `<tr><td colspan="${tests.length + 4}" class="text-muted">ಈ ತರಗತಿಯಲ್ಲಿ ಮಕ್ಕಳಿಲ್ಲ.</td></tr>`}</tbody></table></div>`;
+                box.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editTest(testsSorted().find(t => t.id === b.getAttribute('data-edit'))));
+                box.querySelectorAll('.lba-in').forEach(inp => inp.onchange = () => saveMark(inp));
+                box.querySelectorAll('.lba-in').forEach(inp => inp.onkeydown = e => {
+                    const step = (e.key === 'Enter' || e.key === 'ArrowDown') ? 1 : (e.key === 'ArrowUp' ? -1 : 0);
+                    if (!step) return;
+                    e.preventDefault();
+                    const tid = inp.getAttribute('data-tid');
+                    const all = [...box.querySelectorAll(`.lba-in[data-tid="${CSS.escape(tid)}"]`)];
+                    const nx = all[all.indexOf(inp) + step]; if (!nx) return;
+                    const nsid = nx.getAttribute('data-sid');
+                    // ಅಂಕ ಉಳಿಸಿದಾಗ ಪಟ್ಟಿ ಮರು-ಚಿತ್ರವಾಗಬಹುದು — ಆದ್ದರಿಂದ ಮುಂದಿನ ಕೋಶವನ್ನು ಹೊಸ ಪಟ್ಟಿಯಲ್ಲಿ ಹುಡುಕಿ
+                    inp.blur();
+                    const live = box.querySelector(`.lba-in[data-sid="${CSS.escape(nsid)}"][data-tid="${CSS.escape(tid)}"]`) || nx;
+                    try { live.focus({ preventScroll: true }); } catch (er) { live.focus(); }
+                    try { live.select(); } catch (er) {}
+                    const wrap = box.querySelector('.table-responsive');
+                    if (wrap) {
+                        const r = live.getBoundingClientRect(), w = wrap.getBoundingClientRect();
+                        if (r.bottom > w.bottom - 4) wrap.scrollTop += r.bottom - w.bottom + 40;
+                        else if (r.top < w.top + 60) wrap.scrollTop -= (w.top + 60) - r.top + 10;
+                    }
+                });
+                // ಹಿಂದಿನ scroll ಮತ್ತು ಕೋಶ ಮರುಸ್ಥಾಪನೆ — ಅಂಕ ಉಳಿಸಿದ ನಂತರ ಪಟ್ಟಿ ಮೇಲಕ್ಕೆ ಹಾರುವುದಿಲ್ಲ
+                const wrap = box.querySelector('.table-responsive');
+                if (wrap) { wrap.scrollTop = keep.top; wrap.scrollLeft = keep.left; }
+                if (keep.focus) {
+                    const el = box.querySelector(`.lba-in[data-sid="${CSS.escape(keep.focus.sid)}"][data-tid="${CSS.escape(keep.focus.tid)}"]`);
+                    if (el) {
+                        if (keep.focus.dirty) el.value = keep.focus.val;
+                        try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+                        try { if (keep.focus.s0 !== null) el.setSelectionRange(keep.focus.s0, keep.focus.s1); } catch (e) {}
+                    }
+                }
+                window.scrollTo(keep.winX, keep.winY);
+            }
+
+            async function saveMark(inp) {
+                const sid = inp.getAttribute('data-sid'), tid = inp.getAttribute('data-tid');
+                const t = ((S.doc && S.doc.tests) || {})[tid]; if (!t) return;
+                let v = inp.value.trim();
+                if (v !== '') {
+                    const n = Number(v);
+                    if (isNaN(n) || n < 0 || n > Number(t.max)) { alert(`ಅಂಕ 0 ರಿಂದ ${t.max} ರ ಒಳಗೆ ಇರಬೇಕು.`); inp.value = markOf(sid, tid); return; }
+                    v = n;
+                }
+                inp.style.background = '#fff3cd';
+                try {
+                    await lbaRef().set({ g: gradeOf(S.cls), className: S.cls, subject: S.subject, medium: S.medium, updatedAt: Date.now() }, { merge: true });
+                    await lbaRef().update(FP('marks', sid, tid), v === '' ? firebase.firestore.FieldValue.delete() : v);
+                    inp.style.background = '#d1e7dd'; setTimeout(() => { inp.style.background = ''; }, 800);
+                } catch (e) { inp.style.background = '#f8d7da'; alert('ಉಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ: ' + ((e && e.code) || e)); }
+            }
+
+            // ---------------- ಘಟಕ ಪರೀಕ್ಷೆ ಸೇರಿಸು / ಬದಲಿಸು ----------------
+            function overlay(id, title, html) {
+                const old = document.getElementById(id); if (old) old.remove();
+                const w = document.createElement('div');
+                w.id = id;
+                w.style.cssText = 'position:fixed;inset:0;z-index:100006;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:10px;';
+                w.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:720px;width:100%;max-height:94vh;display:flex;flex-direction:column;box-shadow:0 10px 30px rgba(0,0,0,.35);">
+                    <div style="background:#0b5394;color:#fff;padding:10px 16px;font-weight:700;display:flex;justify-content:space-between;align-items:center;border-radius:12px 12px 0 0;">
+                        <span>${title}</span><button type="button" data-close style="background:none;border:0;color:#fff;font-size:24px;line-height:1;cursor:pointer;">×</button></div>
+                    <div class="ovBody" style="padding:14px 16px;overflow:auto;font-size:14px;">${html}</div></div>`;
+                document.body.appendChild(w);
+                w.addEventListener('click', e => { if (e.target === w || (e.target.hasAttribute && e.target.hasAttribute('data-close'))) w.remove(); });
+                return w;
+            }
+            function lessonsFor() {
+                const cat = (S.catalog.find(x => x.s === S.subject && x.m === S.medium) || { l: [] }).l;
+                const custom = ((S.doc && S.doc.custom) || []);
+                const all = [], seen = new Set();
+                [...cat, ...custom].forEach(l => { const k = lessonKey(l); if (!seen.has(k)) { seen.add(k); all.push(l); } });
+                return { all, customKeys: new Set(custom.map(lessonKey)) };
+            }
+            function lessonPickerHtml(selected) {
+                const { all, customKeys } = lessonsFor();
+                const sel = new Set((selected || []).map(lessonKey));
+                const parts = [...new Set(all.map(l => String(l[0])))].sort();
+                if (!all.length) return '<div class="text-muted small mb-2">ಈ ತರಗತಿ/ವಿಷಯ/ಮಾಧ್ಯಮಕ್ಕೆ ಪಾಠ ಪಟ್ಟಿ ಇನ್ನೂ ಇಲ್ಲ — ಕೆಳಗೆ ಪಾಠದ ಹೆಸರು ಸೇರಿಸಿ.</div>';
+                return parts.map(p => `<div class="fw-bold small mt-1">ಭಾಗ ${p}</div>` + all.filter(l => String(l[0]) === p).map(l => `
+                    <label class="d-block small border rounded px-2 py-1 mb-1" style="cursor:pointer;">
+                        <input type="checkbox" class="lbaL" value="${esc(JSON.stringify(l))}" ${sel.has(lessonKey(l)) ? 'checked' : ''}> ${esc(lessonLabel(l))}${customKeys.has(lessonKey(l)) ? ' <span class="badge bg-secondary">ಶಾಲೆ ಸೇರಿಸಿದ್ದು</span>' : ''}</label>`).join('')).join('');
+            }
+            function editTest(t) {
+                if (!canEditClass(S.cls)) return;
+                const tests = testsSorted();
+                const isNew = !t;
+                t = t || { id: 't' + Date.now().toString(36), no: (tests.length ? Math.max(...tests.map(x => x.no || 0)) : 0) + 1, max: 20, date: new Date().toISOString().slice(0, 10), lessons: [] };
+                const w = overlay('lbaTestWin', `${isNew ? '➕ ಹೊಸ' : '✏️'} ಘಟಕ ಪರೀಕ್ಷೆ — ${esc(S.cls)} · ${esc(S.subject)}`, `
+                    <div class="row g-2 mb-2">
+                        <div class="col-4"><label class="small fw-bold mb-0">ಪರೀಕ್ಷೆ ಸಂಖ್ಯೆ</label><input id="ltNo" type="number" min="1" class="form-control form-control-sm" value="${t.no}"></div>
+                        <div class="col-4"><label class="small fw-bold mb-0">ದಿನಾಂಕ</label><input id="ltDate" type="date" class="form-control form-control-sm" value="${esc(t.date || '')}"></div>
+                        <div class="col-4"><label class="small fw-bold mb-0">ಗರಿಷ್ಠ ಅಂಕ</label><input id="ltMax" type="number" min="1" class="form-control form-control-sm" value="${t.max}"></div>
+                        <div class="col-12">${[10, 15, 20, 25, 30, 50].map(n => `<button type="button" class="btn btn-xs btn-outline-secondary py-0 me-1" data-max="${n}">${n}</button>`).join('')}</div>
+                    </div>
+                    <div class="fw-bold mb-1">📚 ಈ ಪರೀಕ್ಷೆಯ ಪಾಠ(ಗಳು) — ಒಂದು ಅಥವಾ ಹೆಚ್ಚು ಆಯ್ಕೆಮಾಡಿ</div>
+                    <div id="ltLessons" style="max-height:40vh;overflow:auto;" class="mb-2">${lessonPickerHtml(t.lessons)}</div>
+                    <div class="border rounded p-2 bg-light mb-2">
+                        <div class="small fw-bold mb-1">➕ ಪಟ್ಟಿಯಲ್ಲಿ ಇಲ್ಲದ ಪಾಠ ಸೇರಿಸಿ</div>
+                        <div class="input-group input-group-sm">
+                            <select id="ltNewPart" class="form-select" style="max-width:90px;"><option value="1">ಭಾಗ 1</option><option value="2">ಭಾಗ 2</option></select>
+                            <input id="ltNewNo" type="number" min="0" class="form-control" style="max-width:70px;" placeholder="ಸಂಖ್ಯೆ">
+                            <input id="ltNewName" class="form-control" placeholder="ಪಾಠ / ಪದ್ಯದ ಹೆಸರು">
+                            <button type="button" class="btn btn-outline-success" id="ltNewAdd">ಸೇರಿಸಿ</button></div></div>
+                    <div class="d-flex justify-content-between gap-2">
+                        ${isNew ? '<span></span>' : '<button type="button" class="btn btn-sm btn-outline-danger" id="ltDel">🗑️ ಪರೀಕ್ಷೆ ಅಳಿಸಿ</button>'}
+                        <div><button type="button" class="btn btn-sm btn-secondary" data-close>ರದ್ದು</button>
+                        <button type="button" class="btn btn-sm btn-success fw-bold" id="ltSave">💾 ಉಳಿಸಿ</button></div></div>`);
+                w.querySelectorAll('[data-max]').forEach(b => b.onclick = () => { w.querySelector('#ltMax').value = b.getAttribute('data-max'); });
+                w.querySelector('#ltNewAdd').onclick = async () => {
+                    const name = w.querySelector('#ltNewName').value.trim();
+                    if (!name) return;
+                    const l = [w.querySelector('#ltNewPart').value, Number(w.querySelector('#ltNewNo').value) || 0, name];
+                    const checked = [...w.querySelectorAll('.lbaL:checked')].map(x => JSON.parse(x.value));
+                    try {
+                        await lbaRef().set({ g: gradeOf(S.cls), className: S.cls, subject: S.subject, medium: S.medium, custom: firebase.firestore.FieldValue.arrayUnion(encL(l)), updatedAt: Date.now() }, { merge: true });
+                        S.doc = S.doc || {}; S.doc.custom = (S.doc.custom || []).concat([l]);
+                        w.querySelector('#ltLessons').innerHTML = lessonPickerHtml(checked.concat([l]));
+                        w.querySelector('#ltNewName').value = ''; w.querySelector('#ltNewNo').value = '';
+                    } catch (e) { alert('ಸೇರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ: ' + ((e && e.code) || e)); }
+                };
+                const del = w.querySelector('#ltDel');
+                if (del) del.onclick = async () => {
+                    if (!confirm(`ಪರೀಕ್ಷೆ ${t.no} ಮತ್ತು ಅದರ ಎಲ್ಲಾ ಅಂಕಗಳನ್ನು ಅಳಿಸಬೇಕೇ?${(t.satsNo !== undefined || t.source === 'SATS') ? '\n\n(ಇದು ಸರ್ಕಾರಿ Excel ನ ಕಾಲಂ ' + (t.satsNo !== undefined ? t.satsNo : t.no) + ' — ಮುಂದಿನ ಆಮದಿನಲ್ಲಿ ಇದು ತಾನಾಗಿ ಮತ್ತೆ ಬರುವುದಿಲ್ಲ)' : ''}`)) return;
+                    try {
+                        const args = [FP('tests', t.id), firebase.firestore.FieldValue.delete()];
+                        const sn = t.satsNo !== undefined ? Number(t.satsNo) : (t.source === 'SATS' ? Number(t.no) : null);
+                        if (sn) args.push('importSkip', firebase.firestore.FieldValue.arrayUnion(sn));
+                        Object.keys((S.doc && S.doc.marks) || {}).forEach(sid => { if (S.doc.marks[sid] && t.id in S.doc.marks[sid]) args.push(FP('marks', sid, t.id), firebase.firestore.FieldValue.delete()); });
+                        await lbaRef().update(...args);
+                        w.remove();
+                    } catch (e) { alert('ಅಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ: ' + ((e && e.code) || e)); }
+                };
+                w.querySelector('#ltSave').onclick = async () => {
+                    const max = Number(w.querySelector('#ltMax').value);
+                    const no = Number(w.querySelector('#ltNo').value);
+                    if (!(max > 0)) return alert('ಗರಿಷ್ಠ ಅಂಕ ಹಾಕಿ.');
+                    if (!(no > 0)) return alert('ಪರೀಕ್ಷೆ ಸಂಖ್ಯೆ ಹಾಕಿ.');
+                    const lessons = [...w.querySelectorAll('.lbaL:checked')].map(x => JSON.parse(x.value));
+                    const over = Object.keys((S.doc && S.doc.marks) || {}).some(sid => { const v = S.doc.marks[sid] && S.doc.marks[sid][t.id]; return v !== undefined && v !== '' && Number(v) > max; });
+                    if (over && !confirm(`ಕೆಲವು ಮಕ್ಕಳ ಅಂಕ ${max} ಕ್ಕಿಂತ ಹೆಚ್ಚಿದೆ. ಆದರೂ ಉಳಿಸಬೇಕೇ?`)) return;
+                    try {
+                        await lbaRef().set({ g: gradeOf(S.cls), className: S.cls, subject: S.subject, medium: S.medium, updatedAt: Date.now() }, { merge: true });
+                        await lbaRef().update(FP('tests', t.id), { no, max, date: w.querySelector('#ltDate').value || '', lessons: lessons.map(encL), updatedAt: Date.now() });
+                        w.remove();
+                    } catch (e) { alert('ಉಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ: ' + ((e && e.code) || e)); }
+                };
+            }
+
+            // ---------------- ಸರ್ಕಾರಿ (SATS) LBA Excel ಆಮದು ----------------
+            async function importExcel(file) {
+                if (typeof XLSX === 'undefined') return alert('Excel ಸೌಲಭ್ಯ ಲೋಡ್ ಆಗಿಲ್ಲ.');
+                let rows;
+                try {
+                    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+                    rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+                } catch (e) { return alert('Excel ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.'); }
+                const cell = v => String(v === undefined || v === null ? '' : v).trim();
+                let xClass = '', xSubject = '', xMedium = '', hdr = -1;
+                rows.forEach((r, i) => {
+                    r.forEach((c, j) => {
+                        const v = cell(c).toLowerCase();
+                        if (v === 'class') xClass = cell(r.slice(j + 1).find(x => cell(x)) || '');
+                        if (v === 'subject') xSubject = cell(r.slice(j + 1).find(x => cell(x)) || '');
+                        if (v === 'medium') xMedium = cell(r.slice(j + 1).find(x => cell(x)) || '');
+                    });
+                    if (hdr < 0 && cell(r[0]).toLowerCase().replace(/\s/g, '') === 'srno') hdr = i;
+                });
+                if (hdr < 0) return alert('ಇದು ಸರ್ಕಾರಿ LBA (Student LBA Progress) Excel ಅಲ್ಲ ಎನಿಸುತ್ತದೆ — "Sr No" ಕಾಲಂ ಸಿಗಲಿಲ್ಲ.');
+                const sub = rows[hdr + 1] || [];
+                const testCols = [];
+                sub.forEach((c, j) => { const n = cell(c); if (/^\d+$/.test(n) && cell(sub[j + 1]).toUpperCase() === 'G') testCols.push({ no: Number(n), col: j }); });
+                if (!testCols.length) return alert('ಪರೀಕ್ಷೆಗಳ ಕಾಲಂಗಳು ಸಿಗಲಿಲ್ಲ.');
+                const data = [];
+                for (let i = hdr + 2; i < rows.length; i++) {
+                    const r = rows[i]; const nameSats = cell(r[1]);
+                    if (!cell(r[0]) || !nameSats) continue;
+                    const m = nameSats.match(/^(.*?)[\s\-–]+(\d{6,})\s*$/);
+                    data.push({ name: m ? m[1].trim() : nameSats, sats: m ? m[2] : '', marks: testCols.map(tc => cell(r[tc.col])) });
+                }
+                // ತರಗತಿ/ವಿಷಯ/ಮಾಧ್ಯಮ ಹೊಂದಿಸುವುದು
+                const xg = (xClass.match(/\d+/) || [''])[0];
+                const order = (typeof ALL_CLASSES_LIST !== 'undefined') ? ALL_CLASSES_LIST : [];
+                const xCls = order.find(c => gradeOf(c) === xg) || S.cls;
+                const target = { cls: xCls, subject: xSubject ? normSubject(xSubject) : S.subject, medium: xMedium ? normMedium(xMedium) : S.medium };
+                const pool = (sampleStudents || []).filter(s => s && s.className === target.cls);
+                const normName = n => String(n || '').toUpperCase().replace(/[^A-Zಀ-೿]/g, '');
+                const matched = [], unmatched = [];
+                // 1) SATS ಸಂಖ್ಯೆಯಿಂದ ಹೊಂದಿಕೆ; 2) SATS ಇಲ್ಲದ ಮಕ್ಕಳಿಗೆ ಮಾತ್ರ — ಒಂದೇ ಹೆಸರಿನ ಒಬ್ಬರೇ ಇದ್ದರೆ ಹೆಸರಿನಿಂದ
+                const used = new Set();
+                const satsOf = s => String(s.sats || '').replace(/\D/g, '');
+                const pending = [];
+                data.forEach(d => {
+                    const st = d.sats ? pool.find(s => !used.has(s) && satsOf(s) === d.sats) : null;
+                    if (st) { used.add(st); matched.push({ d, st }); } else pending.push(d);
+                });
+                pending.forEach(d => {
+                    const c = pool.filter(s => !used.has(s) && !satsOf(s) && normName(s.name) === normName(d.name));
+                    const same = data.filter(x => normName(x.name) === normName(d.name)).length;
+                    if (c.length === 1 && same === 1) { used.add(c[0]); matched.push({ d, st: c[0], byName: true }); } else unmatched.push(d);
+                });
+                // ಈಗಾಗಲೇ KSRMS ನಲ್ಲಿರುವ ಮಾಹಿತಿ: ಹಿಂದೆ ಯಾವ ಸರ್ಕಾರಿ ಕಾಲಂ ಯಾವ ಪರೀಕ್ಷೆಗೆ ಹೋಗಿತ್ತು, ಯಾವುದನ್ನು ಬೇಡ ಎಂದಿದ್ದೀರಿ
+                const ref = db.collection('ksrms_schools').doc(dise()).collection('lba').doc(docKey(gradeOf(target.cls), target.subject, target.medium));
+                let curDoc = { tests: {}, marks: {}, custom: [] };
+                try { const c = await ref.get(); if (c.exists) curDoc = decDoc(c.data()); } catch (e) {}
+                const skip = new Set((curDoc.importSkip || []).map(Number));
+                const satsNoOf = t => t.satsNo !== undefined ? Number(t.satsNo) : (t.source === 'SATS' ? Number(t.no) : null);
+                const curTests = Object.keys(curDoc.tests).map(id => Object.assign({ id }, curDoc.tests[id]));
+                const tCat = await loadCatalog(gradeOf(target.cls));
+                const lessonPool = []; const seenL = new Set();
+                [...((tCat.find(x => x.s === target.subject && x.m === target.medium) || { l: [] }).l), ...(curDoc.custom || [])].forEach(l => { const k = lessonKey(l); if (!seenL.has(k)) { seenL.add(k); lessonPool.push(l); } });
+                const parts = [...new Set(lessonPool.map(l => String(l[0])))].sort();
+                let nextNo = curTests.reduce((m, t) => Math.max(m, Number(t.no) || 0), 0);
+                const cols = testCols.map((tc, i) => {
+                    const ex = curTests.find(t => satsNoOf(t) === tc.no) || null;
+                    const vals = matched.map(x => x.d.marks[i]).filter(v => v !== '' && !isNaN(Number(v))).map(Number);
+                    return {
+                        tc, i, ex,
+                        on: ex ? true : !skip.has(tc.no),
+                        count: vals.length,
+                        hi: vals.length ? Math.max(...vals) : 0,
+                        avg: vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length) : 0,
+                        no: ex ? ex.no : null
+                    };
+                });
+                cols.forEach(c => { if (!c.ex) c.no = ++nextNo; });
+                const lessonOpts = sel => `<option value="">— ಪಾಠ ಆರಿಸಿ —</option>` + parts.map(p => `<optgroup label="ಭಾಗ ${esc(p)}">${lessonPool.map((l, k) => String(l[0]) === p ? `<option value="${k}" ${sel && lessonKey(sel) === lessonKey(l) ? 'selected' : ''}>${esc(lessonLabel(l))}</option>` : '').join('')}</optgroup>`).join('');
+                const w = overlay('lbaImpWin', '📥 ಸರ್ಕಾರಿ LBA Excel ಆಮದು', `
+                    <div class="border rounded p-2 bg-light mb-2 small">
+                        Excel ನಲ್ಲಿ: ತರಗತಿ <b>${esc(xClass)}</b> · ವಿಷಯ <b>${esc(xSubject)}</b> · ಮಾಧ್ಯಮ <b>${esc(xMedium)}</b> · ${testCols.length} ಕಾಲಂಗಳು · ${data.length} ಮಕ್ಕಳು<br>
+                        KSRMS ನಲ್ಲಿ ಉಳಿಸುವುದು: <b>${esc(target.cls)}</b> · <b>${esc(target.subject)}</b> · <b>${esc(target.medium)}</b></div>
+                    <div class="mb-2">✅ <b>${matched.length}</b> ಮಕ್ಕಳು ಹೊಂದಿಕೆಯಾದರು${matched.some(x => x.byName) ? ` (${matched.filter(x => x.byName).length} ಹೆಸರಿನಿಂದ — ಅವರ SATS ಸಂಖ್ಯೆ KSRMS ನಲ್ಲಿ ಇಲ್ಲ)` : ' (SATS ಸಂಖ್ಯೆಯಿಂದ)'}${unmatched.length ? ` · ⚠️ <b class="text-danger">${unmatched.length}</b> ಮಕ್ಕಳು KSRMS ನಲ್ಲಿ ಸಿಗಲಿಲ್ಲ:<div class="small text-danger">${unmatched.map(u => esc(u.name + (u.sats ? ' - ' + u.sats : ''))).join(', ')}</div><div class="small text-muted">ಇವರನ್ನು ಮೊದಲು Students Database ನಲ್ಲಿ (SATS ಸಂಖ್ಯೆ ಸಹಿತ) ಸೇರಿಸಿ, ನಂತರ ಮತ್ತೆ ಆಮದು ಮಾಡಿ.</div>` : ''}</div>
+                    <div class="alert alert-warning py-2 small mb-2">ಸರ್ಕಾರಿ Excel ನಲ್ಲಿ 1, 2, 3… ಎಂದು ಮಾತ್ರ ಇರುತ್ತದೆ — ಪಾಠ, ಭಾಗ, ಗರಿಷ್ಠ ಅಂಕ ಇರುವುದಿಲ್ಲ. ಪ್ರತಿ ಕಾಲಂಗೆ <b>ಬೇಕೇ/ಬೇಡವೇ</b>, <b>ಪಾಠ</b> ಮತ್ತು <b>ಗರಿಷ್ಠ ಅಂಕ</b> ಇಲ್ಲೇ ಗುರುತಿಸಿ. KSRMS ಇದನ್ನು ನೆನಪಿಟ್ಟುಕೊಳ್ಳುತ್ತದೆ — ಮುಂದಿನ ಬಾರಿ ಆಮದು ಮಾಡುವಾಗ ಬೇಡ ಎಂದ ಕಾಲಂಗಳು ಮತ್ತೆ ಬರುವುದಿಲ್ಲ, ಹಳೆಯ ಕಾಲಂಗಳು ಅದೇ ಪಾಠಕ್ಕೆ ಹೋಗುತ್ತವೆ.</div>
+                    <div class="d-flex gap-2 mb-1 small"><button type="button" class="btn btn-link btn-sm p-0" id="impAll">ಎಲ್ಲಾ ಆರಿಸಿ</button>·<button type="button" class="btn btn-link btn-sm p-0" id="impNone">ಯಾವುದೂ ಬೇಡ</button>·<button type="button" class="btn btn-link btn-sm p-0" id="impNew">ಹೊಸ ಕಾಲಂಗಳು ಮಾತ್ರ</button></div>
+                    <div class="table-responsive mb-3"><table class="table table-sm table-bordered align-middle small mb-0">
+                        <thead class="table-light text-center"><tr><th>ಬೇಕೇ?</th><th>ಸರ್ಕಾರಿ ಕಾಲಂ</th><th>ಅಂಕ ಇರುವ ಮಕ್ಕಳು · ಸರಾಸರಿ · ಗರಿಷ್ಠ ಸಿಕ್ಕಿದ್ದು</th><th>ಪಾಠ</th><th style="width:80px;">ಗರಿಷ್ಠ ಅಂಕ</th><th style="width:70px;">KSRMS ಪ.ಸಂ</th></tr></thead>
+                        <tbody>${cols.map(c => `<tr class="impRow" data-i="${c.i}">
+                            <td class="text-center"><input type="checkbox" class="form-check-input impOn" ${c.on ? 'checked' : ''}></td>
+                            <td class="text-center fw-bold">${c.tc.no}${c.ex ? `<div class="fw-normal text-success" style="font-size:10px;">ಹಿಂದೆ ಆಮದಾಗಿದೆ</div>` : (skip.has(c.tc.no) ? `<div class="fw-normal text-danger" style="font-size:10px;">ಹಿಂದೆ ಬೇಡ ಎಂದಿದ್ದೀರಿ</div>` : `<div class="fw-normal text-primary" style="font-size:10px;">ಹೊಸದು</div>`)}</td>
+                            <td class="text-center">${c.count} · ${c.count ? c.avg.toFixed(1) : '-'} · ${c.count ? c.hi : '-'}</td>
+                            <td>${c.ex && (c.ex.lessons || []).length > 1 ? `<div style="font-size:11px;">${c.ex.lessons.map(l => esc(lessonLabel(l))).join('<br>')}</div><input type="hidden" class="impL" value="keep">` : `<select class="form-select form-select-sm impL">${lessonOpts(c.ex && (c.ex.lessons || [])[0])}</select>`}</td>
+                            <td><input type="number" min="1" class="form-control form-control-sm impMax" value="${c.ex ? c.ex.max : (c.hi > 20 ? 25 : 20)}"></td>
+                            <td><input type="number" min="1" class="form-control form-control-sm impNo" value="${c.no}"></td></tr>`).join('')}</tbody></table></div>
+                    <div class="small text-muted mb-2">ಪಟ್ಟಿಯಲ್ಲಿ ಪಾಠ ಇಲ್ಲದಿದ್ದರೆ ಆಮದಿನ ನಂತರ ✏️ ಒತ್ತಿ ಸೇರಿಸಿ. ಒಂದು ಪರೀಕ್ಷೆಗೆ ಹೆಚ್ಚು ಪಾಠಗಳಿದ್ದರೂ ✏️ ಮೂಲಕ ಸೇರಿಸಬಹುದು.</div>
+                    <div class="d-flex justify-content-end gap-2"><button type="button" class="btn btn-sm btn-secondary" data-close>ರದ್ದು</button>
+                        <button type="button" class="btn btn-sm btn-success fw-bold" id="impGo" ${matched.length ? '' : 'disabled'}>📥 ಆರಿಸಿದ ಕಾಲಂಗಳನ್ನು ಆಮದು ಮಾಡಿ</button></div>`);
+                const rowsEl = () => [...w.querySelectorAll('.impRow')];
+                const paint = () => rowsEl().forEach(r => { r.style.opacity = r.querySelector('.impOn').checked ? '1' : '.45'; });
+                rowsEl().forEach(r => r.querySelector('.impOn').onchange = paint); paint();
+                w.querySelector('#impAll').onclick = () => { rowsEl().forEach(r => r.querySelector('.impOn').checked = true); paint(); };
+                w.querySelector('#impNone').onclick = () => { rowsEl().forEach(r => r.querySelector('.impOn').checked = false); paint(); };
+                w.querySelector('#impNew').onclick = () => { rowsEl().forEach(r => { const c = cols[+r.getAttribute('data-i')]; r.querySelector('.impOn').checked = !c.ex && !skip.has(c.tc.no); }); paint(); };
+                w.querySelector('#impGo').onclick = async () => {
+                    if (!canEditClass(target.cls)) return alert('ಈ ತರಗತಿಗೆ ನಿಮಗೆ ಅನುಮತಿ ಇಲ್ಲ.');
+                    const pick = rowsEl().map(r => {
+                        const c = cols[+r.getAttribute('data-i')];
+                        const lv = r.querySelector('.impL').value;
+                        return { c, on: r.querySelector('.impOn').checked, max: Number(r.querySelector('.impMax').value) || 0, no: Number(r.querySelector('.impNo').value) || 0, lesson: lv === 'keep' ? 'keep' : (lv === '' ? null : lessonPool[+lv]) };
+                    });
+                    const chosen = pick.filter(p => p.on);
+                    if (!chosen.length && !confirm('ಯಾವುದೇ ಕಾಲಂ ಆರಿಸಿಲ್ಲ. ಎಲ್ಲವನ್ನೂ "ಬೇಡ" ಎಂದು ನೆನಪಿಡಬೇಕೇ?')) return;
+                    if (chosen.some(p => !(p.max > 0) || !(p.no > 0))) return alert('ಆರಿಸಿದ ಕಾಲಂಗಳಿಗೆ ಗರಿಷ್ಠ ಅಂಕ ಮತ್ತು KSRMS ಪರೀಕ್ಷೆ ಸಂಖ್ಯೆ ಹಾಕಿ.');
+                    const nos = chosen.map(p => p.no);
+                    if (new Set(nos).size !== nos.length) return alert('ಎರಡು ಕಾಲಂಗಳಿಗೆ ಒಂದೇ KSRMS ಪರೀಕ್ಷೆ ಸಂಖ್ಯೆ ಕೊಟ್ಟಿದ್ದೀರಿ.');
+                    const clash = chosen.find(p => curTests.some(t => Number(t.no) === p.no && t.id !== (p.c.ex && p.c.ex.id)));
+                    if (clash && !confirm(`KSRMS ನಲ್ಲಿ ಈಗಾಗಲೇ ಪರೀಕ್ಷೆ ${clash.no} ಬೇರೆ ಇದೆ. ಆದರೂ ಮುಂದುವರಿಸಬೇಕೇ? (ಎರಡೂ ಉಳಿಯುತ್ತವೆ)`)) return;
+                    const noLesson = chosen.filter(p => !p.lesson).length;
+                    if (noLesson && !confirm(`${noLesson} ಕಾಲಂಗಳಿಗೆ ಪಾಠ ಆರಿಸಿಲ್ಲ — ವರದಿಯಲ್ಲಿ ಪಾಠದ ಹೆಸರು ಬರುವುದಿಲ್ಲ. ಮುಂದುವರಿಸಬೇಕೇ?`)) return;
+                    const btn = w.querySelector('#impGo'); btn.disabled = true; btn.textContent = '⏳';
+                    try {
+                        const FV = firebase.firestore.FieldValue;
+                        const skipNos = pick.filter(p => !p.on).map(p => p.c.tc.no);
+                        await ref.set({ g: gradeOf(target.cls), className: target.cls, subject: target.subject, medium: target.medium, updatedAt: Date.now() }, { merge: true });
+                        if (skipNos.length) await ref.update('importSkip', FV.arrayUnion(...skipNos));
+                        const unSkip = chosen.map(p => p.c.tc.no).filter(n => skip.has(n));
+                        if (unSkip.length) await ref.update('importSkip', FV.arrayRemove(...unSkip));
+                        const args = [];
+                        let bad = 0, n = 0;
+                        chosen.forEach((p, k) => {
+                            const tid = p.c.ex ? p.c.ex.id : ('t' + Date.now().toString(36) + k);
+                            const lessons = p.lesson === 'keep' ? (p.c.ex.lessons || []) : (p.lesson ? [p.lesson] : ((p.c.ex && p.c.ex.lessons) || []));
+                            args.push(FP('tests', tid), { no: p.no, satsNo: p.c.tc.no, max: p.max, date: (p.c.ex && p.c.ex.date) || '', lessons: lessons.map(encL), source: 'SATS', updatedAt: Date.now() });
+                            matched.forEach(({ d, st }) => {
+                                const v = d.marks[p.c.i];
+                                if (v === '') return;
+                                const x = Number(v);
+                                if (isNaN(x) || x < 0 || x > p.max) { bad++; return; }
+                                args.push(FP('marks', String(st.id), tid), x); n++;
+                            });
+                        });
+                        for (let i = 0; i < args.length; i += 400) await ref.update(...args.slice(i, i + 400));
+                        S.cls = target.cls; S.subject = target.subject; S.medium = target.medium; savePrefs();
+                        w.remove();
+                        await openLBA();
+                        alert(`✅ ಆಮದು ಪೂರ್ಣ: ${chosen.length} ಪರೀಕ್ಷೆಗಳು, ${matched.length} ಮಕ್ಕಳು.${skipNos.length ? `\n${skipNos.length} ಕಾಲಂಗಳನ್ನು ಬಿಡಲಾಗಿದೆ (ಮುಂದಿನ ಬಾರಿಯೂ ಬಿಡುತ್ತದೆ).` : ''}${bad ? `\n⚠️ ${bad} ಅಂಕಗಳು ಗರಿಷ್ಠ ಅಂಕಕ್ಕಿಂತ ಹೆಚ್ಚಿದ್ದರಿಂದ ಬಿಡಲಾಗಿದೆ — ಗರಿಷ್ಠ ಅಂಕ ಪರಿಶೀಲಿಸಿ.` : ''}`);
+                    } catch (e) { btn.disabled = false; btn.textContent = '📥 ಆಮದು'; alert('ಆಮದು ವಿಫಲ: ' + ((e && e.code) || e)); }
+                };
+            }
+
+            // ---------------- 🖨️ ವರದಿ ----------------
+            function printReport() {
+                const tests = testsSorted();
+                if (!tests.length) return alert('ಮೊದಲು ಘಟಕ ಪರೀಕ್ಷೆ ಸೇರಿಸಿ.');
+                const sts = students();
+                const A = (typeof appSettings !== 'undefined' && appSettings) || {};
+                const counts = {}; const perTest = tests.map(() => ({ sum: 0, n: 0, counts: {} }));
+                const rows = sts.map((s, i) => {
+                    const sum = studentSummary(String(s.id), tests);
+                    if (sum.grade) counts[sum.grade] = (counts[sum.grade] || 0) + 1;
+                    return `<tr><td>${i + 1}</td><td class="l">${esc(s.name)}</td><td>${esc(s.sats || '')}</td><td>${esc(s.gender || '')}</td>
+                        ${tests.map((t, k) => {
+                            const v = markOf(String(s.id), t.id);
+                            if (v === '') return '<td>-</td><td></td>';
+                            const p = Number(v) / Number(t.max) * 100; const g = gradeForPct(p);
+                            perTest[k].sum += p; perTest[k].n++; perTest[k].counts[g] = (perTest[k].counts[g] || 0) + 1;
+                            return `<td>${v}</td><td style="color:${gradeColor(g)};font-weight:700">${g}</td>`;
+                        }).join('')}
+                        <td><b>${sum.pct === null ? '-' : sum.pct.toFixed(1) + '%'}</b></td><td style="color:${gradeColor(sum.grade)};font-weight:800">${sum.grade || '-'}</td></tr>`;
+                }).join('');
+                const weak = sts.filter(s => { const g = studentSummary(String(s.id), tests).grade; return g === 'C'; }).map(s => esc(s.name));
+                const teacherName = (sess().teacher && sess().teacher.name) || sess().packOwner || '';
+                const html = `<!doctype html><html lang="kn"><head><meta charset="utf-8"><title>LBA ವರದಿ - ${esc(S.cls)} - ${esc(S.subject)}</title>
+                    <link href="https://fonts.googleapis.com/css2?family=Anek+Kannada:wght@400;600;700;800&display=swap" rel="stylesheet">
+                    <style>@page{size:A4 landscape;margin:12mm 12mm 12mm 12mm}*{box-sizing:border-box}html,body{width:100%}body{font-family:'Anek Kannada',sans-serif;font-size:11px;color:#111;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}@media screen{body{padding:12mm;background:#888}.sheet{background:#fff;padding:6mm;max-width:297mm;margin:auto}}
+                    h1{text-align:center;color:#8b0000;margin:0 0 2px;font-size:18px}h2{text-align:center;margin:0 0 6px;font-size:13px;color:#0b5394}
+                    .info{display:grid;grid-template-columns:repeat(4,1fr);gap:2px 10px;border:1px solid #0b5394;padding:5px 8px;margin-bottom:6px;font-size:11.5px}
+                    table{width:100%;border-collapse:collapse;table-layout:auto}th,td{border:1px solid #555;padding:2px 3px;text-align:center}th{background:#f2f2f2;color:#000;font-size:10px;font-weight:700}th .les{color:#222}
+                    td.l{text-align:left}.les{font-weight:400;font-size:9px;line-height:1.15}.sum{display:flex;gap:16px;margin-top:6px;flex-wrap:wrap}
+                    .box{border:1px solid #999;padding:4px 8px;border-radius:4px}.sig{display:flex;justify-content:space-between;margin-top:28px;font-weight:700}
+                    tr{page-break-inside:avoid}.sum,.sig{page-break-inside:avoid}</style></head><body><div class="sheet">
+                    <h1>ಕಲಿಕಾ ಆಧಾರಿತ ಮೌಲ್ಯಮಾಪನ (LBA) — ಘಟಕ ಪರೀಕ್ಷೆಗಳ ಫಲಿತಾಂಶ</h1>
+                    <h2>${esc(A.schoolName || sess().schoolName || '')}</h2>
+                    <div class="info"><div>DISE: <b>${esc(A.diseCode || '')}</b></div><div>ತರಗತಿ: <b>${esc(S.cls)}</b></div><div>ವಿಷಯ: <b>${esc(S.subject)}</b></div><div>ಮಾಧ್ಯಮ: <b>${esc(S.medium)}</b></div>
+                        <div>ಶೈಕ್ಷಣಿಕ ವರ್ಷ: <b>${esc(A.academicYear || '')}</b></div><div>ತಾಲೂಕು: <b>${esc(A.block || '')}</b></div><div>ಜಿಲ್ಲೆ: <b>${esc(A.district || '')}</b></div><div>ವಿಷಯ ಶಿಕ್ಷಕರು: <b>${esc(teacherName)}</b></div></div>
+                    <table><thead><tr><th rowspan="2">ಕ್ರ.ಸಂ</th><th rowspan="2">ವಿದ್ಯಾರ್ಥಿಯ ಹೆಸರು</th><th rowspan="2">SATS</th><th rowspan="2">ಲಿಂಗ</th>
+                        ${tests.map(t => `<th colspan="2">ಘಟಕ ಪರೀಕ್ಷೆ ${t.no}<div class="les">${(t.lessons || []).map(l => esc(`ಭಾ${l[0]}: ${lessonLabel(l)}`)).join('<br>') || '—'}</div><div class="les">ಗರಿಷ್ಠ ${t.max}${t.date ? ' · ' + esc(t.date.split('-').reverse().join('/')) : ''}</div></th>`).join('')}
+                        <th rowspan="2">ಸರಾಸರಿ %</th><th rowspan="2">ಅಂತಿಮ ಗ್ರೇಡ್</th></tr>
+                        <tr>${tests.map(() => '<th>ಅಂಕ</th><th>ಗ್ರೇಡ್</th>').join('')}</tr></thead>
+                        <tbody>${rows}<tr style="background:#eef3fb"><td colspan="4"><b>ತರಗತಿ ಸರಾಸರಿ %</b></td>${perTest.map(p => `<td colspan="2"><b>${p.n ? (p.sum / p.n).toFixed(1) + '%' : '-'}</b></td>`).join('')}<td colspan="2"></td></tr></tbody></table>
+                    <div class="sum">
+                        <div class="box"><b>ಅಂತಿಮ ಗ್ರೇಡ್ ಎಣಿಕೆ:</b> ${BANDS.map(b => `${b[0]}: ${counts[b[0]] || 0}`).join(' | ')} &nbsp; (ಒಟ್ಟು ${sts.length})</div>
+                        <div class="box"><b>ಗ್ರೇಡ್ ನಿಯಮ:</b> ${BANDS.filter(b => b[1] > 0).map(b => `${b[0]} ≥ ${b[1]}%`).join(', ')}, ಉಳಿದವು C</div>
+                        ${weak.length ? `<div class="box" style="border-color:#dc3545"><b>ಪರಿಹಾರ ಬೋಧನೆ ಅಗತ್ಯವಿರುವ ಮಕ್ಕಳು (C):</b> ${weak.join(', ')}</div>` : ''}
+                    </div>
+                    <div class="sig"><span>ವಿಷಯ ಶಿಕ್ಷಕರ ಸಹಿ</span><span>ತರಗತಿ ಶಿಕ್ಷಕರ ಸಹಿ</span><span>ಮುಖ್ಯಶಿಕ್ಷಕರ ಸಹಿ</span></div>
+                    </div><script>window.onload=()=>setTimeout(()=>window.print(),600)<\/script></body></html>`;
+                const win = window.open('', '_blank');
+                if (!win) return alert('Pop-up ತಡೆಹಿಡಿಯಲಾಗಿದೆ — browser ನಲ್ಲಿ Pop-up ಅನುಮತಿಸಿ.');
+                win.document.open(); win.document.write(html); win.document.close();
+            }
+
+            // ======================================================================
+            // ADMIN: 📚 LBA ಪಾಠ ಪಟ್ಟಿ + ಗ್ರೇಡ್ ನಿಯಮ
+            // ======================================================================
+            window.ksrmsRenderLbaAdmin = async function (pane) {
+                if (!pane || !isAdminNow()) return;
+                pane.innerHTML = `
+                    <div class="border rounded p-3 mb-3">
+                        <h6 class="fw-bold">📥 ಬೋಧನಾ ಮಿತ್ರ JSON ನಿಂದ ಪಾಠಗಳನ್ನು ಸೇರಿಸಿ</h6>
+                        <div class="small text-muted mb-2">ಪ್ರಶ್ನೆ-ಉತ್ತರಗಳ JSON ಫೈಲ್‌ಗಳನ್ನು ಹಾಗೆಯೇ ಆಯ್ಕೆಮಾಡಿ (ಒಮ್ಮೆಗೆ ಹಲವು). ತರಗತಿ, ವಿಷಯ, ಮಾಧ್ಯಮ, ಭಾಗ, ಪಾಠದ ಹೆಸರುಗಳನ್ನು ತಾನಾಗಿಯೇ ಗುರುತಿಸುತ್ತದೆ; ಪ್ರಶ್ನೆಗಳನ್ನು ಬಿಡುತ್ತದೆ. ಈಗಾಗಲೇ ಇರುವ ಪಾಠಗಳು ಮತ್ತೆ ಸೇರುವುದಿಲ್ಲ.</div>
+                        <input type="file" id="lbaJsonFiles" accept=".json,application/json" multiple class="form-control form-control-sm mb-2">
+                        <div id="lbaJsonPreview"></div>
+                    </div>
+                    <div class="border rounded p-3 mb-3">
+                        <h6 class="fw-bold">📚 ಈಗಿನ ಪಾಠ ಪಟ್ಟಿ</h6>
+                        <div class="d-flex gap-2 mb-2"><select id="lbaAdmG" class="form-select form-select-sm" style="max-width:140px;">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'].map(g => `<option value="${g}">${g}ನೇ ತರಗತಿ</option>`).join('')}</select></div>
+                        <div id="lbaAdmList" class="small"></div>
+                    </div>
+                    <div class="border rounded p-3">
+                        <h6 class="fw-bold">🎯 LBA ಗ್ರೇಡ್ ನಿಯಮ (ಶೇಕಡಾ)</h6>
+                        <div class="d-flex flex-wrap gap-2 mb-2">${BANDS.map((b, i) => `<div class="input-group input-group-sm" style="width:130px;"><span class="input-group-text fw-bold">${b[0]} ≥</span><input type="number" class="form-control lbaBand" data-g="${b[0]}" value="${b[1]}" ${b[1] === 0 && i === BANDS.length - 1 ? 'disabled' : ''}><span class="input-group-text">%</span></div>`).join('')}</div>
+                        <button type="button" class="btn btn-sm btn-success" id="lbaBandSave">💾 ಉಳಿಸಿ</button>
+                    </div>`;
+                const listBox = pane.querySelector('#lbaAdmList');
+                const renderList = async () => {
+                    const g = pane.querySelector('#lbaAdmG').value;
+                    delete catalogCache[g];
+                    const cat = await loadCatalog(g);
+                    listBox.innerHTML = cat.length ? cat.map(e => `<details class="mb-1"><summary><b>${esc(e.s)}</b> · ${esc(e.m)} ಮಾಧ್ಯಮ — ${e.l.length} ಪಾಠಗಳು</summary>
+                        <div class="ps-3">${e.l.map(l => `<div class="d-flex justify-content-between border-bottom py-1"><span>ಭಾಗ ${esc(l[0])} · ${esc(lessonLabel(l))}</span><button type="button" class="btn btn-link btn-sm text-danger p-0" data-rm="${esc(JSON.stringify([e.s, e.m, l]))}">ತೆಗೆ</button></div>`).join('')}</div></details>`).join('')
+                        : '<div class="text-muted">ಈ ತರಗತಿಗೆ ಇನ್ನೂ ಪಾಠಗಳಿಲ್ಲ.</div>';
+                    listBox.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => {
+                        const [s, m, l] = JSON.parse(b.getAttribute('data-rm'));
+                        if (!confirm(`"${lessonLabel(l)}" ಪಾಠವನ್ನು ಪಟ್ಟಿಯಿಂದ ತೆಗೆಯಬೇಕೇ?`)) return;
+                        try { await db.collection('ksrms_system').doc('lba_lessons_' + g).set({ removed: firebase.firestore.FieldValue.arrayUnion(`${s}|${m}|${lessonKey(l)}`) }, { merge: true }); renderList(); }
+                        catch (e) { alert('ವಿಫಲ: ' + ((e && e.code) || e)); }
+                    });
+                };
+                pane.querySelector('#lbaAdmG').onchange = renderList;
+                renderList();
+                pane.querySelector('#lbaBandSave').onclick = async () => {
+                    const bands = [...pane.querySelectorAll('.lbaBand')].map(x => ({ g: x.getAttribute('data-g'), min: Number(x.value) || 0 }));
+                    try { await db.collection('ksrms_system').doc('lba_config').set({ bands, updatedAt: Date.now() }); BANDS = bands.map(b => [b.g, b.min]); alert('✅ ಉಳಿಸಲಾಗಿದೆ.'); }
+                    catch (e) { alert('ವಿಫಲ: ' + ((e && e.code) || e)); }
+                };
+                pane.querySelector('#lbaJsonFiles').onchange = async e => {
+                    const files = [...e.target.files];
+                    const prev = pane.querySelector('#lbaJsonPreview');
+                    if (!files.length) return;
+                    prev.innerHTML = '⏳ ಓದಲಾಗುತ್ತಿದೆ...';
+                    const merged = {};
+                    for (const f of files) {
+                        const found = extractLessonsFromText(await f.text());
+                        Object.keys(found).forEach(k => { const m = merged[k] = merged[k] || new Map(); found[k].forEach((l, lk) => { if (!m.has(lk)) m.set(lk, l); }); });
+                    }
+                    const keys = Object.keys(merged).sort();
+                    if (!keys.length) { prev.innerHTML = '<div class="text-danger">ಈ ಫೈಲ್‌ಗಳಲ್ಲಿ ಪಾಠಗಳು (grade/subject/chapter) ಸಿಗಲಿಲ್ಲ.</div>'; return; }
+                    let newCount = 0;
+                    const rows = [];
+                    for (const k of keys) {
+                        const [g, s, m] = k.split('|');
+                        const cat = await loadCatalog(g);
+                        const have = new Set(((cat.find(x => x.s === s && x.m === m) || { l: [] }).l).map(lessonKey));
+                        const fresh = [...merged[k].values()].filter(l => !have.has(lessonKey(l)));
+                        newCount += fresh.length;
+                        rows.push({ g, s, m, total: merged[k].size, fresh });
+                    }
+                    prev.innerHTML = `<table class="table table-sm table-bordered small mb-2"><thead class="table-light"><tr><th>ತರಗತಿ</th><th>ವಿಷಯ</th><th>ಮಾಧ್ಯಮ</th><th>ಸಿಕ್ಕ ಪಾಠಗಳು</th><th>ಹೊಸದು</th></tr></thead><tbody>
+                        ${rows.map(r => `<tr><td>${r.g}</td><td>${esc(r.s)}</td><td>${esc(r.m)}</td><td>${r.total}</td><td class="fw-bold ${r.fresh.length ? 'text-success' : 'text-muted'}">${r.fresh.length}</td></tr>`).join('')}</tbody></table>
+                        <button type="button" class="btn btn-sm btn-success fw-bold" id="lbaJsonSave" ${newCount ? '' : 'disabled'}>💾 ${newCount} ಹೊಸ ಪಾಠಗಳನ್ನು ಸೇರಿಸಿ</button>`;
+                    const sv = prev.querySelector('#lbaJsonSave');
+                    if (sv) sv.onclick = async () => {
+                        sv.disabled = true; sv.textContent = '⏳';
+                        try {
+                            const byG = {};
+                            rows.filter(r => r.fresh.length).forEach(r => { (byG[r.g] = byG[r.g] || []).push(r); });
+                            for (const g of Object.keys(byG)) {
+                                const ref = db.collection('ksrms_system').doc('lba_lessons_' + g);
+                                const d = await ref.get();
+                                const items = d.exists ? ((d.data() || {}).items || []) : [];
+                                byG[g].forEach(r => {
+                                    let it = items.find(x => x.s === r.s && x.m === r.m);
+                                    if (!it) { it = { s: r.s, m: r.m, l: [] }; items.push(it); }
+                                    it.l = (it.l || []).map(decL);
+                                    const have = new Set(it.l.map(lessonKey));
+                                    r.fresh.forEach(l => { if (!have.has(lessonKey(l))) it.l.push(l); });
+                                });
+                                await ref.set({ items: items.map(it => ({ s: it.s, m: it.m, l: it.l.map(decL).map(encL) })), updatedAt: Date.now() }, { merge: true });
+                                delete catalogCache[g];
+                            }
+                            prev.innerHTML = `<div class="alert alert-success py-2">✅ ${newCount} ಪಾಠಗಳನ್ನು ಸೇರಿಸಲಾಗಿದೆ. ಎಲ್ಲಾ ಶಾಲೆಗಳಿಗೂ ತಕ್ಷಣ ಕಾಣುತ್ತದೆ.</div>`;
+                            renderList();
+                        } catch (err) { sv.disabled = false; sv.textContent = '💾 ಸೇರಿಸಿ'; alert('ಉಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ: ' + ((err && err.code) || err)); }
+                    };
+                };
+            };
+
+            window.ksrmsLBA = { extractLessonsFromText, normSubject, normMedium, gradeForPct, open: openLBA };
+            console.log('[KSRMS V11] LBA module active.');
         })();
 
         // ======================================================================
