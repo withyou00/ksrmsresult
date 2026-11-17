@@ -30900,10 +30900,14 @@ function injectBulkStudentEditModalHTML() {
 
             // ---------------- ಸ್ಥಿತಿ ----------------
             const S = { cls: '', subject: '', medium: 'ಕನ್ನಡ', doc: null, unsub: null, catalog: [] };
-            try { const p = JSON.parse(localStorage.getItem('ksrms_lba_prefs') || '{}'); Object.assign(S, { cls: p.cls || '', subject: p.subject || '', medium: p.medium || 'ಕನ್ನಡ' }); } catch (e) {}
-            const savePrefs = () => { try { localStorage.setItem('ksrms_lba_prefs', JSON.stringify({ cls: S.cls, subject: S.subject, medium: S.medium })); } catch (e) {} };
+            try { const p = JSON.parse(localStorage.getItem('ksrms_lba_prefs') || '{}'); Object.assign(S, { cls: p.cls || '', subject: p.subject || '', medium: p.medium || 'ಕನ್ನಡ', part: p.part || 'all' }); } catch (e) {}
+            const savePrefs = () => { try { localStorage.setItem('ksrms_lba_prefs', JSON.stringify({ cls: S.cls, subject: S.subject, medium: S.medium, part: S.part })); } catch (e) {} };
             const lbaRef = () => db.collection('ksrms_schools').doc(dise()).collection('lba').doc(docKey(gradeOf(S.cls), S.subject, S.medium));
             const students = () => (sampleStudents || []).filter(s => s && s.className === S.cls);
+            // ಪರೀಕ್ಷೆಯ ಭಾಗ (ಸೆಮಿಸ್ಟರ್) = ಅದರ ಪಾಠಗಳ ಭಾಗ; ಪಾಠ ಆರಿಸದಿದ್ದರೆ ''
+            const testPart = t => { const l = (t.lessons || [])[0]; return l ? String(l[0]) : ''; };
+            const partLabel = p => p === 'all' ? 'ಭಾಗ 1 + ಭಾಗ 2' : `ಭಾಗ ${p} (ಸೆಮಿಸ್ಟರ್ ${p})`;
+            const testsShown = () => (S.part && S.part !== 'all') ? testsSorted().filter(t => testPart(t) === S.part) : testsSorted();
             const testsSorted = () => { const t = (S.doc && S.doc.tests) || {}; return Object.keys(t).map(id => Object.assign({ id }, t[id])).sort((a, b) => (a.no || 0) - (b.no || 0)); };
             const markOf = (sid, tid) => { const m = S.doc && S.doc.marks && S.doc.marks[sid]; const v = m ? m[tid] : undefined; return (v === undefined || v === null || v === '') ? '' : v; };
             function studentSummary(sid, tests) {
@@ -30962,8 +30966,9 @@ function injectBulkStudentEditModalHTML() {
                     <div class="row g-2 mb-2">
                         <div class="col-6 col-md-3"><label class="small fw-bold mb-0">ತರಗತಿ</label><select id="lbaCls" class="form-select form-select-sm">${classes.map(c => `<option ${c === S.cls ? 'selected' : ''}>${esc(c)}</option>`).join('') || '<option value="">— ಮಕ್ಕಳಿಲ್ಲ —</option>'}</select></div>
                         <div class="col-6 col-md-3"><label class="small fw-bold mb-0">ಮಾಧ್ಯಮ</label><select id="lbaMed" class="form-select form-select-sm">${MEDIA.map(m => `<option ${m === S.medium ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
-                        <div class="col-8 col-md-4"><label class="small fw-bold mb-0">ವಿಷಯ</label><select id="lbaSub" class="form-select form-select-sm">${subs.map(s => `<option ${s === S.subject ? 'selected' : ''}>${esc(s)}</option>`).join('')}<option value="__other">➕ ಬೇರೆ ವಿಷಯ…</option></select></div>
-                        <div class="col-4 col-md-2 d-flex align-items-end"><span class="small text-muted" id="lbaRO"></span></div>
+                        <div class="col-6 col-md-3"><label class="small fw-bold mb-0">ವಿಷಯ</label><select id="lbaSub" class="form-select form-select-sm">${subs.map(s => `<option ${s === S.subject ? 'selected' : ''}>${esc(s)}</option>`).join('')}<option value="__other">➕ ಬೇರೆ ವಿಷಯ…</option></select></div>
+                        <div class="col-6 col-md-3"><label class="small fw-bold mb-0">ಭಾಗ / ಸೆಮಿಸ್ಟರ್</label><select id="lbaPart" class="form-select form-select-sm">${['all', '1', '2'].map(p => `<option value="${p}" ${p === (S.part || 'all') ? 'selected' : ''}>${p === 'all' ? 'ಎರಡೂ ಭಾಗ' : `ಭಾಗ ${p} ಮಾತ್ರ`}</option>`).join('')}</select></div>
+                        <div class="col-12"><span class="small text-muted" id="lbaRO"></span></div>
                     </div>
                     <div class="d-flex flex-wrap gap-2 mb-3">
                         <button type="button" class="btn btn-sm btn-success fw-bold" id="lbaAddTest">➕ ಹೊಸ ಘಟಕ ಪರೀಕ್ಷೆ</button>
@@ -30973,6 +30978,7 @@ function injectBulkStudentEditModalHTML() {
                     </div>
                     <div id="lbaGrid"><div class="text-muted p-3">⏳</div></div>`;
                 body.querySelector('#lbaCls').onchange = e => { S.cls = e.target.value; savePrefs(); openLBA(); };
+                body.querySelector('#lbaPart').onchange = e => { S.part = e.target.value; savePrefs(); renderGrid(); };
                 body.querySelector('#lbaMed').onchange = e => { S.medium = e.target.value; savePrefs(); openLBA(); };
                 body.querySelector('#lbaSub').onchange = e => {
                     if (e.target.value === '__other') {
@@ -31013,11 +31019,18 @@ function injectBulkStudentEditModalHTML() {
                 if (act && box.contains(act) && act.classList.contains('lba-in')) {
                     keep.focus = { sid: act.getAttribute('data-sid'), tid: act.getAttribute('data-tid'), val: act.value, dirty: act.value !== act.defaultValue, s0: act.selectionStart, s1: act.selectionEnd };
                 }
-                const tests = testsSorted();
+                const all = testsSorted();
+                const tests = testsShown();
                 const sts = students();
                 const editable = canEditClass(S.cls);
-                if (!tests.length) {
+                const untagged = (S.part && S.part !== 'all') ? all.filter(t => !testPart(t)) : [];
+                const note = untagged.length ? `<div class="alert alert-warning py-1 small mb-2">⚠️ ${untagged.length} ಪರೀಕ್ಷೆಗಳಿಗೆ (ಪ.${untagged.map(t => t.no).join(', ')}) ಪಾಠ ಆರಿಸಿಲ್ಲ — ಅವು ಯಾವ ಭಾಗ ಎಂದು ಗೊತ್ತಿಲ್ಲದ್ದರಿಂದ ಇಲ್ಲಿ ಕಾಣುವುದಿಲ್ಲ. "ಎರಡೂ ಭಾಗ" ಆರಿಸಿ ✏️ ಮೂಲಕ ಪಾಠ ಆರಿಸಿ.</div>` : '';
+                if (!all.length) {
                     box.innerHTML = `<div class="alert alert-light border text-center">ಈ ವಿಷಯಕ್ಕೆ ಇನ್ನೂ ಯಾವುದೇ ಘಟಕ ಪರೀಕ್ಷೆ ಇಲ್ಲ.<br>"➕ ಹೊಸ ಘಟಕ ಪರೀಕ್ಷೆ" ಒತ್ತಿ, ಅಥವಾ ಸರ್ಕಾರಿ ವೆಬ್‌ಸೈಟ್‌ನ Excel ಆಮದು ಮಾಡಿ.</div>`;
+                    return;
+                }
+                if (!tests.length) {
+                    box.innerHTML = note + `<div class="alert alert-light border text-center">ಭಾಗ ${esc(S.part)} ರ ಯಾವುದೇ ಘಟಕ ಪರೀಕ್ಷೆ ಇನ್ನೂ ಇಲ್ಲ.</div>`;
                     return;
                 }
                 const counts = {};
@@ -31040,8 +31053,8 @@ function injectBulkStudentEditModalHTML() {
                         <td class="fw-bold">${sum.pct === null ? '-' : sum.pct.toFixed(1) + '%'}</td>
                         <td class="fw-bold" style="color:${gradeColor(sum.grade)}">${sum.grade || '-'}</td></tr>`;
                 }).join('');
-                box.innerHTML = `
-                    <div class="small mb-2">ಗ್ರೇಡ್ ಎಣಿಕೆ: ${BANDS.map(b => `<span class="badge me-1" style="background:${gradeColor(b[0])}">${b[0]}: ${counts[b[0]] || 0}</span>`).join('')}
+                box.innerHTML = note + `
+                    <div class="small mb-2">${S.part && S.part !== 'all' ? `<b>${esc(partLabel(S.part))}</b> · ` : ''}ಗ್ರೇಡ್ ಎಣಿಕೆ: ${BANDS.map(b => `<span class="badge me-1" style="background:${gradeColor(b[0])}">${b[0]}: ${counts[b[0]] || 0}</span>`).join('')}
                         <span class="text-muted ms-2">(ಗ್ರೇಡ್ ಶೇಕಡಾ ಆಧಾರದಲ್ಲಿ: ${BANDS.filter(b => b[1] > 0).map(b => `${b[0]} ≥${b[1]}%`).join(', ')})</span></div>
                     <div class="table-responsive" style="max-height:70vh;"><table class="table table-sm table-bordered align-middle text-center mb-0" style="font-size:12px;">
                         <thead class="table-dark" style="position:sticky;top:0;z-index:2;"><tr><th>#</th><th class="text-start" style="min-width:170px;">ವಿದ್ಯಾರ್ಥಿ / SATS</th>${head}<th>ಸರಾಸರಿ</th><th>ಗ್ರೇಡ್</th></tr></thead>
@@ -31347,8 +31360,10 @@ function injectBulkStudentEditModalHTML() {
 
             // ---------------- 🖨️ ವರದಿ ----------------
             function printReport() {
-                const tests = testsSorted();
-                if (!tests.length) return alert('ಮೊದಲು ಘಟಕ ಪರೀಕ್ಷೆ ಸೇರಿಸಿ.');
+                const tests = testsShown();
+                if (!tests.length) return alert(S.part && S.part !== 'all' ? `ಭಾಗ ${S.part} ರ ಪರೀಕ್ಷೆಗಳು ಇಲ್ಲ (ಪಾಠ ಆರಿಸಿದ ಪರೀಕ್ಷೆಗಳು ಮಾತ್ರ ಭಾಗದ ಪ್ರಕಾರ ಬರುತ್ತವೆ).` : 'ಮೊದಲು ಘಟಕ ಪರೀಕ್ಷೆ ಸೇರಿಸಿ.');
+                const untagged = (S.part && S.part !== 'all') ? testsSorted().filter(t => !testPart(t)) : [];
+                if (untagged.length && !confirm(`${untagged.length} ಪರೀಕ್ಷೆಗಳಿಗೆ ಪಾಠ ಆರಿಸಿಲ್ಲ — ಅವು ಈ ವರದಿಯಲ್ಲಿ ಬರುವುದಿಲ್ಲ. ಮುಂದುವರಿಸಬೇಕೇ?`)) return;
                 const sts = students();
                 const A = (typeof appSettings !== 'undefined' && appSettings) || {};
                 const counts = {}; const perTest = tests.map(() => ({ sum: 0, n: 0, counts: {} }));
@@ -31367,7 +31382,7 @@ function injectBulkStudentEditModalHTML() {
                 }).join('');
                 const weak = sts.filter(s => { const g = studentSummary(String(s.id), tests).grade; return g === 'C'; }).map(s => esc(s.name));
                 const teacherName = (sess().teacher && sess().teacher.name) || sess().packOwner || '';
-                const html = `<!doctype html><html lang="kn"><head><meta charset="utf-8"><title>LBA ವರದಿ - ${esc(S.cls)} - ${esc(S.subject)}</title>
+                const html = `<!doctype html><html lang="kn"><head><meta charset="utf-8"><title>LBA ವರದಿ - ${esc(S.cls)} - ${esc(S.subject)}${S.part && S.part !== 'all' ? ' - ಭಾಗ ' + esc(S.part) : ''}</title>
                     <link href="https://fonts.googleapis.com/css2?family=Anek+Kannada:wght@400;600;700;800&display=swap" rel="stylesheet">
                     <style>@page{size:A4 landscape;margin:12mm 12mm 12mm 12mm}*{box-sizing:border-box}html,body{width:100%}body{font-family:'Anek Kannada',sans-serif;font-size:11px;color:#111;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}@media screen{body{padding:12mm;background:#888}.sheet{background:#fff;padding:6mm;max-width:297mm;margin:auto}}
                     h1{text-align:center;color:#8b0000;margin:0 0 2px;font-size:18px}h2{text-align:center;margin:0 0 6px;font-size:13px;color:#0b5394}
@@ -31376,7 +31391,7 @@ function injectBulkStudentEditModalHTML() {
                     td.l{text-align:left}.les{font-weight:400;font-size:9px;line-height:1.15}.sum{display:flex;gap:16px;margin-top:6px;flex-wrap:wrap}
                     .box{border:1px solid #999;padding:4px 8px;border-radius:4px}.sig{display:flex;justify-content:space-between;margin-top:28px;font-weight:700}
                     tr{page-break-inside:avoid}.sum,.sig{page-break-inside:avoid}</style></head><body><div class="sheet">
-                    <h1>ಕಲಿಕಾ ಆಧಾರಿತ ಮೌಲ್ಯಮಾಪನ (LBA) — ಘಟಕ ಪರೀಕ್ಷೆಗಳ ಫಲಿತಾಂಶ</h1>
+                    <h1>ಕಲಿಕಾ ಆಧಾರಿತ ಮೌಲ್ಯಮಾಪನ (LBA) — ಘಟಕ ಪರೀಕ್ಷೆಗಳ ಫಲಿತಾಂಶ${S.part && S.part !== 'all' ? ` — ${esc(partLabel(S.part))}` : ''}</h1>
                     <h2>${esc(A.schoolName || sess().schoolName || '')}</h2>
                     <div class="info"><div>DISE: <b>${esc(A.diseCode || '')}</b></div><div>ತರಗತಿ: <b>${esc(S.cls)}</b></div><div>ವಿಷಯ: <b>${esc(S.subject)}</b></div><div>ಮಾಧ್ಯಮ: <b>${esc(S.medium)}</b></div>
                         <div>ಶೈಕ್ಷಣಿಕ ವರ್ಷ: <b>${esc(A.academicYear || '')}</b></div><div>ತಾಲೂಕು: <b>${esc(A.block || '')}</b></div><div>ಜಿಲ್ಲೆ: <b>${esc(A.district || '')}</b></div><div>ವಿಷಯ ಶಿಕ್ಷಕರು: <b>${esc(teacherName)}</b></div></div>
