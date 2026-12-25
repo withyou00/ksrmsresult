@@ -6502,7 +6502,7 @@
                     const bulkBtn = document.createElement('button');
                     bulkBtn.id = 'btnBulkDeleteStudents';
                     bulkBtn.className = 'btn btn-danger btn-sm fw-bold shadow-sm me-2';
-                    bulkBtn.onclick = deleteSelectedStudents;
+                    bulkBtn.onclick = () => deleteSelectedStudents(); // ಯಾವಾಗಲೂ ಹೊಸ ಆವೃತ್ತಿಯನ್ನೇ ಕರೆಯಲು
                     bulkBtn.innerHTML = `<i class="fa-solid fa-trash-can me-1"></i> ಆಯ್ಕೆಮಾಡಿದವರನ್ನು ಅಳಿಸಿ`;
                     btnGroup.insertBefore(bulkBtn, btnGroup.firstChild);
                 }
@@ -31566,6 +31566,41 @@ function injectBulkStudentEditModalHTML() {
             window.ksrmsInstallApp = () => { if (deferred) { deferred.prompt(); } else { try { localStorage.removeItem(dismissedKey); } catch (e) {} showBar(); } };
         })();
 
+    </script>
+    <script>
+    // ======================================================================
+    // FIX: ಅಳಿಸಿದ ಮಕ್ಕಳು ಮತ್ತೆ ಬರುವ ಸಮಸ್ಯೆ
+    // ======================================================================
+    (function () {
+        const isTeacherLogin = () => !!(currentSession && currentSession.isLoggedIn && currentSession.role === 'school' && currentSession.teacher);
+        const blockMsg = () => alert('👩‍🏫 ಶಿಕ್ಷಕರ ಲಾಗಿನ್‌ನಲ್ಲಿ ಮಕ್ಕಳನ್ನು ಸೇರಿಸಲು, ತಿದ್ದಲು ಅಥವಾ ಅಳಿಸಲು ಅನುಮತಿ ಇಲ್ಲ.\n\nದಯವಿಟ್ಟು ಮುಖ್ಯಶಿಕ್ಷಕರ ಲಾಗಿನ್ ಬಳಸಿ.');
+
+        // ೧. ಶಿಕ್ಷಕರ ಲಾಗಿನ್: ಉಳಿಯದ ಕೆಲಸವನ್ನು "ಯಶಸ್ವಿ" ಎಂದು ತೋರಿಸದೆ ಮೊದಲೇ ತಡೆಯುವುದು
+        const _del = deleteStudent;
+        deleteStudent = function () {
+            if (isTeacherLogin()) return blockMsg();
+            return _del.apply(this, arguments);
+        };
+        const _save = handleSaveOrUpdateStudent;
+        handleSaveOrUpdateStudent = function () {
+            if (isTeacherLogin()) return blockMsg();
+            return _save.apply(this, arguments);
+        };
+
+        // ೨. ಒಟ್ಟಿಗೆ ಅನೇಕ ಮಕ್ಕಳನ್ನು ಅಳಿಸುವಾಗ ಒಂದೇ ಬಾರಿ ದೃಢೀಕರಣ (ಎರಡನೇ ಎಚ್ಚರಿಕೆಯಲ್ಲಿ Cancel ಒತ್ತಿದರೆ ಮಕ್ಕಳು ಮರಳಿ ಬರುತ್ತಿದ್ದರು)
+        const _bulk = deleteSelectedStudents;
+        deleteSelectedStudents = async function () {
+            if (isTeacherLogin()) return blockMsg();
+            const sync = window.ksrmsSyncState;
+            const before = sampleStudents.length;
+            if (sync) sync.massOk = true;
+            try {
+                return await _bulk.apply(this, arguments);
+            } finally {
+                if (sync && sampleStudents.length >= before) sync.massOk = false; // ಅಳಿಸದಿದ್ದರೆ ಸುರಕ್ಷತೆ ಮರಳಿ
+            }
+        };
+    })();
     </script>
 </body>
 </html>
